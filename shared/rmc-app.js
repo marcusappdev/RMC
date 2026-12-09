@@ -354,7 +354,14 @@ PAGES.settings = { allowed: () => true, page: () => {
       <p>Changes waiting to send: <b>${SYNC.waiting}</b> <button class="btn sm" id="syncNow">Show / send</button></p>
       ${DEMO ? `<label class="chk"><input type="checkbox" id="fakeOff" ${FORCE_OFFLINE ? "checked" : ""}> Pretend to be offline (demo)</label>
         <p><button class="btn danger" id="clearDemo">Clear the demo data on this device</button></p>` : ""}
-      <p class="small muted">Version 0.1 · ${esc(RMC_TENANT.SP_HOST + RMC_TENANT.SITE_PATH)}</p></div>`);
+      <p class="small muted">Version 0.1 · ${esc(RMC_TENANT.SP_HOST + RMC_TENANT.SITE_PATH)}</p></div>
+    ${isAdmin() ? `<div class="card"><h3>Sample data</h3>
+      <p class="small muted">Loads a sample data file (JSON) of clients, vessels, vessel calls, manifests, dockets, timesheets and ops log entries, so there is something to look at.
+        Berths, laydown areas and equipment with the same name as ones already here are used instead of being added again. Loading the same file twice adds nothing new.</p>
+      <p>Sample records in the app now: <b>${sampleCount()}</b></p>
+      <p><button class="btn primary" id="loadSample">Load sample data…</button> <button class="btn danger" id="dropSample" ${sampleCount() ? "" : "disabled"}>Remove sample data</button></p></div>` : ""}`);
+  const ls = $("#loadSample"); if (ls) ls.onclick = loadSampleData;
+  const ds = $("#dropSample"); if (ds) ds.onclick = removeSampleData;
   $("#syncNow").onclick = openSyncPanel;
   const es = $("#editSettings"); if (es) es.onclick = async () => {
     const row = Object.fromEntries(SETTING_KEYS.map(([k]) => [k, setting(k)]));
@@ -365,6 +372,43 @@ PAGES.settings = { allowed: () => true, page: () => {
   const fo = $("#fakeOff"); if (fo) fo.onchange = () => { FORCE_OFFLINE = fo.checked; renderWho(); if (!FORCE_OFFLINE) flushSoon(0); };
   const cd = $("#clearDemo"); if (cd) cd.onclick = async () => { if (await ask("Remove all demo records from this browser?", { danger: true, yes: "Clear" })) { indexedDB.deleteDatabase(storeKey("rmc-wharf")); setTimeout(() => location.reload(), 300); } };
 } };
+
+/* Sample data: every sample record's ClientRef starts with "sample-", so it can be taken out again */
+const SAMPLE_KINDS = ["clients", "vessels", "berths", "laydowns", "equipment", "calls", "cargo", "dockets", "timesheets", "provisions", "opsLog"];
+const isSample = r => String(r?.ClientRef || "").startsWith("sample-");
+const sampleCount = () => SAMPLE_KINDS.reduce((n, k) => n + D[k].filter(isSample).length, 0);
+async function loadSampleData() {
+  const f = await pickFile(".json,application/json"); if (!f) return;
+  let j; try { j = JSON.parse(await f.text()); } catch { j = null; }
+  if (!j || j.kind !== "rmc-wharf-sample" || typeof j.lists !== "object") return ask("That file isn't an RMC Wharf sample data file.", { no: false });
+  const total = SAMPLE_KINDS.reduce((n, k) => n + (Array.isArray(j.lists[k]) ? j.lists[k].filter(isSample).length : 0), 0);
+  if (!(await ask(`Load ${total} sample records${DEMO ? "" : " into SharePoint"}? You can remove them again here.`, { yes: "Load" }))) return;
+  const map = {}, fix = v => typeof v === "string" && map[v] ? map[v] : v;
+  let added = 0, kept = 0; S.busy = true;
+  try {
+    for (const k of SAMPLE_KINDS) for (const r of (Array.isArray(j.lists[k]) ? j.lists[k] : [])) {
+      if (!isSample(r)) continue;
+      if (byRef(k, r.ClientRef)) { kept++; continue; }
+      if (["berths", "laydowns", "equipment"].includes(k)) {        // use the site's own berth / area / machine of the same name
+        const same = D[k].find(x => !isSample(x) && String(x.Title || "").trim().toLowerCase() === String(r.Title || "").trim().toLowerCase());
+        if (same) { map[r.ClientRef] = same.ClientRef; kept++; continue; }
+      }
+      const fields = {};
+      for (const [key, v] of Object.entries(r)) if (key !== "ClientRef" && !key.startsWith("_")) fields[key] = /Ref$/.test(key) ? fix(v) : v;
+      await save(k, r.ClientRef, fields, `sample ${k}: ${fields.Title || ""}`); added++;
+    }
+    await logActivity("Sample data loaded", `${added} records added`);
+  } finally { S.busy = false; }
+  toast(`${added} sample records added${kept ? `, ${kept} already here` : ""}`); flushSoon(0); route();
+}
+async function removeSampleData() {
+  const n = sampleCount(); if (!n) return;
+  if (!(await ask(`Remove all ${n} sample records${DEMO ? "" : " from SharePoint"}? Records you added yourself stay.`, { danger: true, yes: "Remove" }))) return;
+  S.busy = true;
+  try { for (const k of [...SAMPLE_KINDS].reverse()) for (const r of D[k].filter(isSample)) await remove(k, r.ClientRef, `remove sample ${k}`); await logActivity("Sample data removed", `${n} records`); }
+  finally { S.busy = false; }
+  toast(`${n} sample records removed`); flushSoon(0); route();
+}
 
 /* Changes waiting to send */
 async function openSyncPanel() {

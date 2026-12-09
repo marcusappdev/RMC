@@ -28,8 +28,8 @@ changes.
 
 ## Demo mode
 
-While `CLIENT_ID` in `shared/rmc-config.js` starts with `<<` (it does now: the Entra app isn't
-created yet), the app runs in **demo mode**: no sign-in, nothing goes to SharePoint, data stays
+While `CLIENT_ID` in `shared/rmc-config.js` starts with `<<` (put it back to a `<<...>>` placeholder to try the app
+without SharePoint), the app runs in **demo mode**: no sign-in, nothing goes to SharePoint, data stays
 in that browser. Sample berths, laydown areas and equipment are loaded with one fictional client
 and vessel. Add `?role=Office`, `?role=LoadMaster` or `?role=Viewer` to the address to try the
 other roles. In demo mode the Pricebook's **Import rates (CSV)** loads the rates into the browser.

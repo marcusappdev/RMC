@@ -14,7 +14,7 @@
    bank account numbers or passwords in this repository.
    ===================================================================== */
 const RMC_TENANT = {
-  CLIENT_ID: "<<RMC Wharf app client ID>>",            // Entra app "RMC Wharf" (SPA) - not created yet: DEMO mode
+  CLIENT_ID: "e9c94773-9d10-4df4-9a2a-ea6b55db6d91",   // Entra app "RMC Wharf" (SPA, redirect https://marcusappdev.github.io/RMC/)
   TENANT_ID: "ea9e105c-2df6-47ef-a8e3-b4aa1d788423",    // Concept Group (until RMC's own tenancy exists)
   SP_HOST:   "conceptcompg.sharepoint.com",
   SITE_PATH: "/sites/RMC"

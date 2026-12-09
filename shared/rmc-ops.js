@@ -1,0 +1,498 @@
+/* =====================================================================
+   RMC Wharf - operations screens.
+     Today            - vessels alongside / expected, cargo near or past its
+                        free storage, machinery running
+     Vessel calls     - berth application -> manifest -> berth and laydown
+                        allocation -> dockets, labour, provisions -> charges
+     Cargo & laydown  - everything on the wharf, by laydown area, with its
+                        free storage days
+     Load master      - the tablet: start / stop machinery, clock crew on
+                        and off, record water, move cargo on and off the wharf
+   ===================================================================== */
+const OPEN_CALL = c => !["Departed", "Invoiced", "Cancelled"].includes(c.CallStatus);
+const ACTIVE_CALL = c => ["Approved", "Berthed", "Working", "Completed"].includes(c.CallStatus);
+const vesselOf = c => byRef("vessels", c?.VesselRef);
+const callName = c => c ? `${c.Title || ""} ${vesselOf(c)?.Title || ""}`.trim() : "";
+const callOf = ref => byRef("calls", ref);
+const STATUS_TAG = { Applied: "info", Approved: "info", Berthed: "ok", Working: "ok", Completed: "warn", Departed: "", Invoiced: "", Cancelled: "bad" };
+const tag = (t, cls) => `<span class="tag ${cls ?? STATUS_TAG[t] ?? ""}">${esc(t)}</span>`;
+const onWharf = c => c.DateIn && !c.DateOut;
+/* Footprint of a container on the laydown (m2): 20ft 6.06 x 2.44, 40ft 12.19 x 2.44 */
+const cargoArea = c => c.CargoKind === "Container" ? (String(c.Size) === "40" ? 29.7 : String(c.Size) === "10" ? 7.4 : 14.8) * (RMCBill.num(c.Qty) || 1) : RMCBill.footprint(c);
+const freeInfo = c => RMCBill.storageDays(c.DateIn, c.DateOut, today());
+const billToOf = c => c.ConsigneeRef || callOf(c.CallRef)?.OwnerRef;
+
+/* ---------------- Today ---------------- */
+PAGES[""] = { allowed: () => true, page: () => {
+  const t = today(), soon = addDays(t, 7);
+  const along = D.calls.filter(c => ["Berthed", "Working", "Completed"].includes(c.CallStatus));
+  const expected = D.calls.filter(c => ["Applied", "Approved"].includes(c.CallStatus) && String(c.ETA || "").slice(0, 10) <= soon);
+  const wharf = D.cargo.filter(onWharf);
+  const late = wharf.map(c => ({ c, s: freeInfo(c) })).filter(x => x.s.days >= RULES.FREE_STORAGE_DAYS - 1).sort((a, b) => b.s.days - a.s.days);
+  const running = [...D.dockets.filter(k => k.StartAt && !k.EndAt), ...D.timesheets.filter(k => k.StartAt && !k.EndAt)];
+  const toBill = D.calls.filter(c => ["Completed", "Departed"].includes(c.CallStatus));
+  page(`<div class="kpis">
+      <div class="kpi"><b>${along.length}</b><span>Vessels alongside</span></div>
+      <div class="kpi"><b>${expected.length}</b><span>Expected in 7 days</span></div>
+      <div class="kpi"><b>${wharf.length}</b><span>Cargo lines on the wharf</span></div>
+      <div class="kpi"><b>${late.filter(x => x.s.chargeable > 0).length}</b><span>Past free storage</span></div>
+      <div class="kpi"><b>${running.length}</b><span>Machinery / crew running</span></div>
+      ${canMoney() ? `<div class="kpi"><b>${toBill.length}</b><span>Calls to invoice</span></div>` : ""}</div>
+    <div class="card"><div class="bar"><h3>Vessels alongside and expected</h3><span class="grow"></span>${canOps() ? `<a class="btn primary" href="#/call/new">New berth application</a>` : ""}</div>
+      ${callTable([...along, ...expected])}</div>
+    <div class="card"><h3>Cargo at or past its ${RULES.FREE_STORAGE_DAYS} free days</h3>
+      ${late.length ? `<table><thead><tr><th>Cargo</th><th>Vessel call</th><th>Charged to</th><th>On wharf since</th><th class="num">Days</th><th>Free until</th></tr></thead><tbody>
+        ${late.map(({ c, s }) => `<tr class="go" data-href="#/call/${esc(c.CallRef)}/manifest"><td>${esc(c.Title || c.Description)}</td><td>${esc(callName(callOf(c.CallRef)))}</td>
+          <td>${esc(nameOf("clients", billToOf(c)))}</td><td>${esc(fmtDate(c.DateIn))}</td><td class="num">${s.days}</td>
+          <td>${tag(fmtDate(s.freeUntil), s.chargeable ? "bad" : "warn")}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Nothing is near the end of its free storage.</div>`}</div>`);
+  wireHref();
+} };
+function callTable(calls) {
+  if (!calls.length) return `<div class="empty">No vessel calls.</div>`;
+  return `<table><thead><tr><th>Call</th><th>Vessel</th><th>Purpose</th><th>Berth</th><th>Arrives</th><th>Departs</th><th>Shipowner</th><th>Status</th></tr></thead><tbody>
+    ${calls.sort((a, b) => String(a.ATA || a.ETA).localeCompare(String(b.ATA || b.ETA))).map(c => `<tr class="go" data-href="#/call/${esc(c.ClientRef)}">
+      <td>${esc(c.Title)}${c._pending ? ' <span class="tag warn">waiting to send</span>' : ""}</td><td>${esc(vesselOf(c)?.Title)}</td><td>${esc(c.Purpose)}</td>
+      <td>${esc(nameOf("berths", c.BerthRef)) || '<span class="tag warn">not allocated</span>'}</td>
+      <td>${esc(fmtDT(c.ATA || c.ETA))}${c.ATA ? "" : ' <span class="small muted">ETA</span>'}</td><td>${esc(fmtDT(c.ATD || c.ETD))}${c.ATD ? "" : ' <span class="small muted">ETD</span>'}</td>
+      <td>${esc(nameOf("clients", c.OwnerRef))}</td><td>${tag(c.CallStatus || "Applied")}</td></tr>`).join("")}</tbody></table>`;
+}
+const wireHref = () => $$("[data-href]").forEach(tr => tr.onclick = e => { if (!e.target.closest("button,a,input,select")) location.hash = tr.dataset.href; });
+
+/* ---------------- Vessel calls ---------------- */
+PAGES.calls = { allowed: () => true, page: () => {
+  const f = S.filter || "open";
+  const rows = D.calls.filter(c => f === "all" || (f === "open" ? OPEN_CALL(c) : c.CallStatus === f));
+  page(`<div class="card"><div class="bar"><h3>Vessel calls</h3><span class="grow"></span>${canOps() ? `<a class="btn primary" href="#/call/new">New berth application</a>` : ""}</div>
+    <div class="chips" style="margin-bottom:12px">${["open", ...CHOICES.CALL_STATUSES, "all"].map(s => `<span class="chip ${s === f ? "on" : ""}" data-f="${s}">${s === "open" ? "Open" : s === "all" ? "All" : s}</span>`).join("")}</div>
+    ${callTable(rows)}</div>`);
+  $$("[data-f]").forEach(c => c.onclick = () => { S.filter = c.dataset.f; route(); });
+  wireHref();
+} };
+
+const CALL_FIELDS = [
+  ["VesselRef", "Vessel", "ref:vessels", null, { required: true }], ["OwnerRef", "Bill vessel charges to (shipowner / charterer)", "ref:clients", null, { required: true }],
+  ["AgentRef", "Agency / applicant company", "ref:clients"], ["Applicant", "Authorised person"], ["ApplicantPhone", "Phone (day / after hours)"],
+  ["Purpose", "What for", "sel", CHOICES.CALL_PURPOSES], ["CallStatus", "Status", "sel", CHOICES.CALL_STATUSES],
+  ["ETA", "Arrival (expected)", "dt"], ["ETD", "Departure (expected)", "dt"], ["ATA", "Arrived alongside (actual)", "dt"], ["ATD", "Departed (actual)", "dt"],
+  ["BerthRef", "Berth allocated", "ref:berths", r => r.Active !== "No"], ["LaydownRef", "Laydown area allocated", "ref:laydowns", r => r.Active !== "No"],
+  ["LOA", "LOA for berthage (m)", "num"], ["LastPort", "Last port"], ["NextPort", "Next port"],
+  ["DischargeTEU", "Discharge TEU", "num"], ["LoadTEU", "Load TEU", "num"], ["DischargeBB", "Discharge B/B tons", "num"], ["LoadBB", "Load B/B tons", "num"],
+  ["DGOnBoard", "Dangerous goods on board", "yn"], ["ShoreCrane", "Shore crane required", "yn"], ["Notes", "Notes / services required", "note"]];
+const SERVICES = [["water", "Fresh water"], ["bunkers", "Bunker fuel"], ["waste", "Rubbish removal"], ["stevedores", "Stevedores"],
+  ["equipment", "Equipment support"], ["mooring", "Mooring gang"], ["security", "Security at berth (charged per day)"]];
+const CALL_TABS = [["", "Berth application"], ["manifest", "Manifest"], ["dockets", "Machinery dockets"], ["labour", "Labour & shifts"], ["provisions", "Water, fuel & waste"], ["charges", "Charges", canMoney]];
+
+PAGES.call = { allowed: () => true, page: () => {
+  if (S.param === "new") return callForm(null);
+  const c = callOf(S.param); if (!c) { page(`<div class="card empty">That vessel call isn't here (it may have been deleted).</div>`); return; }
+  const tabs = CALL_TABS.filter(t => !t[2] || t[2]());
+  const head = `<div class="bar"><h2>${esc(c.Title)} · ${esc(vesselOf(c)?.Title || "")}</h2> ${tag(c.CallStatus || "Applied")}<span class="grow"></span>
+      ${canOps() && ACTIVE_CALL(c) ? `<a class="btn" href="#/tablet/${esc(c.ClientRef)}">Open on the tablet</a>` : ""}</div>
+    <div class="tabs">${tabs.map(([k, l]) => `<a href="#/call/${esc(c.ClientRef)}${k ? "/" + k : ""}" class="${(S.sub || "") === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
+  const tab = { "": () => callForm(c, head), manifest: () => manifestTab(c, head), dockets: () => docketsTab(c, head), labour: () => labourTab(c, head),
+    provisions: () => provisionsTab(c, head), charges: () => chargesTab(c, head) }[S.sub || ""];
+  (tab || (() => callForm(c, head)))();
+} };
+
+function callForm(c, head = "") {
+  const row = c || { CallStatus: "Applied", Purpose: "Discharge", Services: JSON.stringify({ security: true }) };
+  const svc = (() => { try { return JSON.parse(row.Services || "{}"); } catch { return {}; } })();
+  const edit = canOps();
+  page(`${head}<div class="card"><h3>${c ? "Berth application and allocation" : "New berth application"}</h3>
+    <form id="callForm"><div class="grid3">${CALL_FIELDS.map(f => fieldHTML(f, row[f[0]])).join("")}</div>
+    <div class="subhead">Services required</div>
+    <div class="chips">${SERVICES.map(([k, l]) => `<label class="chk"><input type="checkbox" name="svc_${k}" ${svc[k] ? "checked" : ""}> ${l}</label>`).join("")}</div>
+    <div id="callWarn"></div>
+    ${edit ? `<p><button class="btn primary">${c ? "Save changes" : "Save application"}</button>
+      ${c && isAdmin() ? `<button type="button" class="btn danger" id="delCall">Delete call</button>` : ""}</p>` : ""}</form></div>
+    ${c ? extrasCard(c) : ""}`);
+  const form = $("#callForm");
+  if (!edit) $$("#callForm input,#callForm select,#callForm textarea").forEach(el => el.disabled = true);
+  const check = () => {
+    const v = readFields(form, CALL_FIELDS), w = [];
+    const ves = byRef("vessels", v.VesselRef), berth = byRef("berths", v.BerthRef);
+    const loa = RMCBill.num(v.LOA) || RMCBill.num(ves?.LOA);
+    if (berth && RMCBill.num(berth.MaxLOA) && loa > RMCBill.num(berth.MaxLOA)) w.push(`${ves?.Title || "The vessel"} (LOA ${loa} m) is longer than ${berth.Title} takes (${berth.MaxLOA} m).`);
+    const a = v.ATA || v.ETA, b = v.ATD || v.ETD;
+    if (berth && a && b) for (const o of D.calls) {
+      if (o.ClientRef === c?.ClientRef || o.BerthRef !== v.BerthRef || !OPEN_CALL(o)) continue;
+      const oa = o.ATA || o.ETA, ob = o.ATD || o.ETD;
+      if (oa && ob && oa < b && a < ob) w.push(`${berth.Title} is also allocated to ${callName(o)} (${fmtDT(oa)} to ${fmtDT(ob)}).`);
+    }
+    $("#callWarn").innerHTML = w.map(x => `<div class="banner">${esc(x)}</div>`).join("");
+  };
+  form.oninput = form.onchange = e => {
+    if (e?.target?.name === "VesselRef") {                         // a vessel brings its owner and LOA
+      const ves = byRef("vessels", e.target.value);
+      if (ves) { if (!form.OwnerRef.value && ves.OwnerRef) form.OwnerRef.value = ves.OwnerRef; if (!form.LOA.value) form.LOA.value = ves.LOA || ""; }
+    }
+    check();
+  };
+  check();
+  form.onsubmit = async e => {
+    e.preventDefault(); if (!edit) return;
+    const v = readFields(form, CALL_FIELDS);
+    if (!v.VesselRef || !v.OwnerRef) return toast("Choose the vessel and who pays the vessel charges");
+    const ves = byRef("vessels", v.VesselRef); if (!v.LOA && ves?.LOA) v.LOA = RMCBill.num(ves.LOA);
+    const s = Object.fromEntries(SERVICES.map(([k]) => [k, !!form["svc_" + k].checked]).filter(x => x[1]));
+    v.Services = JSON.stringify(s);
+    if (!c) v.Title = RMCBill.nextNumber(D.calls.map(x => x.Title), "VC" + today().slice(2, 4) + "-", 3);
+    if (v.ATA && ["Applied", "Approved"].includes(v.CallStatus)) v.CallStatus = "Berthed";
+    if (v.ATD && ["Berthed", "Working", "Completed"].includes(v.CallStatus)) v.CallStatus = "Departed";
+    const saved = await save("calls", c?.ClientRef, v, `Vessel call ${v.Title || c?.Title}`);
+    if (!c) await logActivity("Berth application", `${v.Title} ${ves?.Title || ""}`, saved.ClientRef);
+    toast("Saved"); location.hash = `#/call/${saved.ClientRef}${c ? "" : "/manifest"}`; if (c) route();
+  };
+  const dc = $("#delCall"); if (dc) dc.onclick = async () => {
+    if (D.cargo.some(x => x.CallRef === c.ClientRef) || D.invoices.some(x => x.CallRef === c.ClientRef)) return ask("This call has cargo or invoices. Cancel it instead (Status: Cancelled).", { no: false });
+    if (await ask(`Delete ${c.Title}?`, { danger: true, yes: "Delete" })) { await remove("calls", c.ClientRef); location.hash = "#/calls"; }
+  };
+  wireExtras(c);
+}
+/* Other charges on the call: anything from the pricebook (crew transfers, after-hours attendance, cancellation ...) */
+function extrasCard(c) {
+  let x = []; try { x = JSON.parse(c.Extras || "[]"); } catch {}
+  return `<div class="card"><div class="bar"><h3>Other charges for this call</h3><span class="grow"></span>${canMoney() || canOps() ? `<button class="btn" id="addExtra">Add a charge</button>` : ""}</div>
+    <p class="small muted">Anything from the pricebook not covered by dockets, timesheets or provisions - after-hours attendance, waiting for vessel, crew transfers, cancellations, cargo inspections. Charged to the shipowner unless you choose someone else.</p>
+    ${x.length ? `<table><thead><tr><th>Code</th><th>Description</th><th class="num">Qty</th><th>Charged to</th><th>Note</th><th></th></tr></thead><tbody>
+      ${x.map((e, i) => `<tr><td>${esc(e.code)}</td><td>${esc(rateRow(e.code)?.Description || "")}</td><td class="num">${esc(e.qty)}</td><td>${esc(nameOf("clients", e.billTo) || "Shipowner")}</td><td>${esc(e.note)}</td>
+        <td>${canOps() ? `<button class="btn sm danger" data-rmx="${i}">Remove</button>` : ""}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">None.</div>`}</div>`;
+}
+function wireExtras(c) {
+  if (!c) return;
+  let x = []; try { x = JSON.parse(c.Extras || "[]"); } catch {}
+  const b = $("#addExtra"); if (b) b.onclick = async () => {
+    const v = await formDialog("Add a charge", [["code", "Pricebook item", "code", null, { required: true, wide: true }], ["qty", "Quantity", "num", null, { required: true }],
+      ["billTo", "Charge to (blank = shipowner)", "ref:clients"], ["cost", "Supplier cost (cost-plus items)", "num"], ["note", "Note on the invoice", "text", null, { wide: true }]], { qty: 1 });
+    if (!v) return; x.push(v); await save("calls", c.ClientRef, { Extras: JSON.stringify(x) }); route();
+  };
+  $$("[data-rmx]").forEach(btn => btn.onclick = async () => { x.splice(+btn.dataset.rmx, 1); await save("calls", c.ClientRef, { Extras: JSON.stringify(x) }); route(); });
+}
+
+/* ---------------- Manifest ---------------- */
+const CARGO_FIELDS = [
+  ["Title", "Marks / container number", "text", null, { required: true }], ["Description", "Description"],
+  ["Direction", "Discharge or load", "sel", CHOICES.DIRECTIONS], ["CargoKind", "Kind", "sel", CHOICES.CARGO_KINDS],
+  ["Size", "Container size (ft)", "sel", ["", "10", "20", "40"]], ["Box", "Container full / empty", "sel", ["", "FCL", "MTY"]],
+  ["Qty", "Pieces", "num"], ["Kg", "Total weight (kg)", "num"],
+  ["LengthM", "Length per piece (m)", "num"], ["WidthM", "Width (m)", "num"], ["HeightM", "Height (m)", "num"], ["M3", "Total m3 (blank = L x W x H x pieces)", "num"],
+  ["DG", "Dangerous goods", "yn"], ["Oversize", "Oversize", "yn"],
+  ["ConsigneeRef", "Consignee - charged separately (blank = shipowner pays)", "ref:clients"], ["LaydownRef", "Laydown area", "ref:laydowns"],
+  ["CargoState", "Where it is", "sel", CHOICES.CARGO_STATES], ["Truck", "Client's truck (rego / driver)"],
+  ["DateIn", "On the wharf from", "date"], ["DateOut", "Off the wharf (loaded / collected)", "date"], ["Notes", "Notes", "note"]];
+function cargoFix(v) {
+  const n = RMCBill.num;
+  if (!n(v.M3) && n(v.LengthM) && n(v.WidthM) && n(v.HeightM)) v.M3 = Math.round(n(v.LengthM) * n(v.WidthM) * n(v.HeightM) * (n(v.Qty) || 1) * 1000) / 1000;
+  v.RT = v.CargoKind === "Container" ? null : RMCBill.revenueTonnes(v);
+  if (v.CargoKind !== "Container") { v.Size = ""; v.Box = ""; }
+  return v;
+}
+function manifestTab(c, head) {
+  const rows = D.cargo.filter(x => x.CallRef === c.ClientRef);
+  const boxes = rows.filter(x => x.CargoKind === "Container"), bb = rows.filter(x => x.CargoKind !== "Container");
+  const rt = bb.reduce((s, x) => s + RMCBill.revenueTonnes(x), 0);
+  page(`${head}<div class="card"><div class="bar"><h3>Manifest</h3><span class="grow"></span>
+      ${canOps() ? `<button class="btn" id="impMeasure">Import Cargo Measure CSV</button><button class="btn" id="pasteMan">Paste manifest from Excel</button><button class="btn primary" id="addCargo">Add cargo line</button>` : ""}</div>
+    <p class="small muted">${boxes.length} container lines (${boxes.reduce((s, x) => s + (RMCBill.num(x.Qty) || 1), 0)} boxes) · ${bb.length} breakbulk / machinery lines, ${rt.toFixed(3)} revenue tonnes ·
+      Cargo with a consignee is charged to that consignee; the rest to ${esc(nameOf("clients", c.OwnerRef) || "the shipowner")}.</p>
+    ${rows.length ? cargoTable(rows, { call: false }) : `<div class="empty">No cargo yet. Add lines, paste the client's manifest from Excel, or import the Cargo Measure app's CSV.</div>`}</div>`);
+  wireCargo(c);
+  const a = $("#addCargo"); if (a) a.onclick = () => editCargo(null, c);
+  const im = $("#impMeasure"); if (im) im.onclick = () => importMeasure(c);
+  const pm = $("#pasteMan"); if (pm) pm.onclick = () => pasteManifest(c);
+}
+function cargoTable(rows, o = {}) {
+  return `<table><thead><tr><th>Marks</th><th>Description</th>${o.call !== false ? "<th>Vessel call</th>" : "<th>Dir</th>"}<th>Kind</th><th class="num">Qty</th><th class="num">m3</th><th class="num">t</th><th class="num">RT</th>
+    <th>Consignee / charged to</th><th>Laydown</th><th>Where</th><th>On wharf</th><th>Free storage</th></tr></thead><tbody>
+    ${rows.map(x => { const s = freeInfo(x); return `<tr class="go" data-cargo="${esc(x.ClientRef)}">
+      <td>${esc(x.Title)}${x._pending ? ' <span class="tag warn">waiting</span>' : ""}${x.MeasureRef ? ' <span class="tag info" title="Measured with the Cargo Measure app">measured</span>' : ""}${RMCBill.yes(x.DG) ? ' <span class="tag bad">DG</span>' : ""}</td>
+      <td>${esc(x.Description)}</td>${o.call !== false ? `<td>${esc(callName(callOf(x.CallRef)))}</td>` : `<td>${esc(x.Direction)}</td>`}
+      <td>${esc(x.CargoKind)}${x.CargoKind === "Container" ? ` ${esc(x.Size || "")} ${esc(x.Box || "")}` : ""}</td><td class="num">${esc(x.Qty ?? "")}</td>
+      <td class="num">${x.M3 ? esc(RMCBill.num(x.M3).toFixed(2)) : ""}</td><td class="num">${x.Kg ? (RMCBill.num(x.Kg) / 1000).toFixed(2) : ""}</td>
+      <td class="num">${x.CargoKind === "Container" ? "" : RMCBill.revenueTonnes(x).toFixed(2)}</td>
+      <td>${x.ConsigneeRef ? esc(nameOf("clients", x.ConsigneeRef)) : `<span class="muted">${esc(nameOf("clients", callOf(x.CallRef)?.OwnerRef) || "shipowner")}</span>`}</td>
+      <td>${esc(nameOf("laydowns", x.LaydownRef))}</td><td>${esc(x.CargoState || "Expected")}</td>
+      <td>${x.DateIn ? esc(fmtDate(x.DateIn)) + (x.DateOut ? " - " + esc(fmtDate(x.DateOut)) : "") : ""}</td>
+      <td>${x.DateIn ? (s.chargeable ? tag(`${s.chargeable} day${s.chargeable === 1 ? "" : "s"} charged`, "bad") : tag(`free to ${fmtDate(s.freeUntil)}`, s.days >= RULES.FREE_STORAGE_DAYS - 1 ? "warn" : "ok")) : ""}</td></tr>`; }).join("")}
+    </tbody></table>`;
+}
+function wireCargo(c) { $$("[data-cargo]").forEach(tr => tr.onclick = () => { const x = byRef("cargo", tr.dataset.cargo); editCargo(x, c || callOf(x.CallRef)); }); }
+async function editCargo(x, c) {
+  const row = x || { Direction: c?.Purpose === "Load" ? "Load" : "Discharge", CargoKind: "Container", Size: "20", Box: "FCL", Qty: 1, CargoState: "Expected", LaydownRef: c?.LaydownRef || "" };
+  const fields = [...CARGO_FIELDS]; if (!c) fields.unshift(["CallRef", "Vessel call", "ref:calls"]);
+  const v = await formDialog(x ? "Cargo line" : "Add cargo line", fields, row, { readOnly: !canOps(),
+    intro: x?.MeasureRef ? `<p class="small muted">Measured with the Cargo Measure app${x.MeasuredAt ? " on " + esc(localStamp(x.MeasuredAt)) : ""}${x.PhotoFile ? ", photo " + esc(x.PhotoFile) : ""}${x.Lat ? `, at <a href="https://maps.google.com/?q=${esc(x.Lat)},${esc(x.Lng)}" target="_blank" rel="noopener">${esc(x.Lat)}, ${esc(x.Lng)}</a>` : ""}.</p>` : "",
+    onDelete: x && canOps() ? () => remove("cargo", x.ClientRef).then(() => route()) : null });
+  if (!v) return;
+  if (v.DateIn && (!v.CargoState || v.CargoState === "Expected")) v.CargoState = "On wharf";
+  await save("cargo", x?.ClientRef, cargoFix({ ...(c ? { CallRef: c.ClientRef } : {}), ...v, Source: x?.Source || "Entered" }), `Cargo ${v.Title}`);
+  route();
+}
+/* Consignee names from a manifest -> client records (new consignees are added) */
+async function consigneeRef(name) {
+  name = String(name || "").trim(); if (!name) return "";
+  const hit = D.clients.find(x => String(x.Title).trim().toLowerCase() === name.toLowerCase());
+  if (hit) return hit.ClientRef;
+  return (await save("clients", null, { Title: name, ClientType: "Consignee", PaymentDays: RULES.INVOICE_DUE_DAYS, DiscountPct: 0 }, `New consignee ${name}`)).ClientRef;
+}
+function pickFile(accept) {
+  return new Promise(res => { const f = $("#filePick"); f.value = ""; f.accept = accept; f.onchange = () => res(f.files[0] || null); f.click(); });
+}
+/* The RMC Cargo Measure phone app's CSV export (or the web prototype's JSON) -> manifest lines */
+async function importMeasure(c) {
+  const file = await pickFile(".csv,.json,text/csv,application/json"); if (!file) return;
+  const text = await file.text();
+  let lines;
+  try { lines = RMCImport.fromCargoMeasure(/^\s*[[{]/.test(text) ? [].concat(JSON.parse(text)) : RMCImport.parseCSV(text)); }
+  catch (e) { return ask("That file couldn't be read: " + e.message, { no: false }); }
+  if (!lines.length) return ask("No measured items were found in that file.", { no: false });
+  const known = new Set(D.cargo.map(x => x.MeasureRef).filter(Boolean));
+  const fresh = lines.filter(l => !l.MeasureRef || !known.has(l.MeasureRef));
+  const callFor = l => c || D.calls.find(k => k.Title && l.RecordRef && k.Title.toLowerCase() === l.RecordRef.toLowerCase());
+  const nocall = fresh.filter(l => !callFor(l));
+  if (!(await ask(`${fresh.length} measured item${fresh.length === 1 ? "" : "s"} to add${lines.length - fresh.length ? ` (${lines.length - fresh.length} already imported, skipped)` : ""}` +
+    (nocall.length ? `.\n${nocall.length} don't name a vessel call number (record ref) and will be left out.` : "") +
+    `\nRevenue tonnes: ${fresh.reduce((s, l) => s + l.RT, 0).toFixed(2)}`, { yes: "Add them" }))) return;
+  for (const l of fresh) {
+    const k = callFor(l); if (!k) continue;
+    await save("cargo", null, cargoFix({ ...l, CallRef: k.ClientRef, Direction: k.Purpose === "Load" ? "Load" : "Discharge", CargoState: "On wharf",
+      DateIn: String(l.MeasuredAt || "").slice(0, 10) || today(), LaydownRef: k.LaydownRef || "" }), `Measured ${l.Title}`);
+  }
+  toast("Measured cargo added"); route();
+}
+async function pasteManifest(c) {
+  const v = await formDialog("Paste the client's manifest", [["text", "Copy the rows from Excel, with the heading row, and paste them here", "note", null, { wide: true }]], {}, { cols: 1, ok: "Read it",
+    intro: `<p class="small muted">Columns are matched by their headings: container number or marks, description, type (FCL / MTY / BB), size (20 FT), qty, length, width, height (metres, or mm), m3, weight (kg) or tonnes, consignee, hazardous (Y/N).</p>` });
+  if (!v?.text) return;
+  const lines = RMCImport.fromPastedManifest(RMCImport.parseCSV(v.text));
+  if (!lines.length) return ask("No cargo lines were found. Include the heading row.", { no: false });
+  const boxes = lines.filter(l => l.CargoKind === "Container").length;
+  if (!(await ask(`${lines.length} lines: ${boxes} containers, ${lines.length - boxes} breakbulk. Add them to ${c.Title}?`, { yes: "Add them" }))) return;
+  for (const l of lines) {
+    const { ConsigneeName, ...f } = l;
+    await save("cargo", null, cargoFix({ ...f, CallRef: c.ClientRef, ConsigneeRef: await consigneeRef(ConsigneeName), Direction: c.Purpose === "Load" ? "Load" : "Discharge",
+      CargoState: "Expected", LaydownRef: c.LaydownRef || "" }), `Cargo ${l.Title}`);
+  }
+  toast("Manifest added"); route();
+}
+
+/* ---------------- Dockets, labour, provisions on a call ---------------- */
+const DOCKET_FIELDS = () => [
+  ["EquipRef", "Equipment", "ref:equipment", null, { required: true }], ["Operator", "Operator"],
+  ["StartAt", "Start", "dt", null, { required: true }], ["EndAt", "Stop", "dt"], ["Standby", `Standby / delayed (${RULES.STANDBY_EQUIP_PCT}% of the rate)`, "yn"],
+  ["Activity", "What it did"], ["BillToRef", "Charge to (blank = shipowner)", "ref:clients"], ["SupplierCost", "Subcontractor's cost (cost-plus)", "num"], ["Notes", "Notes", "note"]];
+function docketsTab(c, head) {
+  const rows = D.dockets.filter(x => x.CallRef === c.ClientRef).sort((a, b) => String(a.StartAt).localeCompare(String(b.StartAt)));
+  page(`${head}<div class="card"><div class="bar"><h3>Machinery dockets</h3><span class="grow"></span>${canOps() ? `<button class="btn primary" id="addDk">Add docket</button>` : ""}</div>
+    <p class="small muted">RMC machinery is charged per ${RULES.EQUIP_BLOCK_MIN}-minute increment (minimum ${RULES.EQUIP_MIN_HOURS} hour, cranes ${RULES.CRANE_MIN_HOURS} hours). The load master starts and stops these on the tablet.</p>
+    ${rows.length ? `<table><thead><tr><th>Docket</th><th>Equipment</th><th>Owner</th><th>Start</th><th>Stop</th><th class="num">Charged hours</th><th>Charge to</th><th>Activity</th></tr></thead><tbody>
+      ${rows.map(k => { const eq = byRef("equipment", k.EquipRef), m = RMCBill.minutesBetween(k.StartAt, k.EndAt);
+        return `<tr class="go" data-dk="${esc(k.ClientRef)}"><td>${esc(k.Title)}${k.InvoiceRef ? ' <span class="tag">invoiced</span>' : ""}</td><td>${esc(eq?.Title)}${RMCBill.yes(k.Standby) ? " " + tag("standby", "warn") : ""}</td><td>${esc(eq?.Owner || "")}</td>
+        <td>${esc(fmtDT(k.StartAt))}</td><td>${k.EndAt ? esc(fmtDT(k.EndAt)) : tag("running", "ok")}</td>
+        <td class="num">${k.EndAt ? RMCBill.equipmentHours(m, /^CRANE/.test(k.RateCode || eq?.RateCode) ? RULES.CRANE_MIN_HOURS : RULES.EQUIP_MIN_HOURS) : ""}</td>
+        <td>${esc(nameOf("clients", k.BillToRef || c.OwnerRef))}</td><td>${esc(k.Activity)}</td></tr>`; }).join("")}</tbody></table>` : `<div class="empty">No dockets yet.</div>`}</div>`);
+  const add = $("#addDk"); if (add) add.onclick = () => editDocket(null, c);
+  $$("[data-dk]").forEach(tr => tr.onclick = () => editDocket(byRef("dockets", tr.dataset.dk), c));
+}
+async function editDocket(k, c) {
+  const v = await formDialog(k ? `Docket ${k.Title}` : "New docket", DOCKET_FIELDS(), k || { StartAt: nowStamp() }, { readOnly: !canOps() || !!k?.InvoiceRef,
+    onDelete: k && !k.InvoiceRef && canOps() ? () => remove("dockets", k.ClientRef).then(() => route()) : null });
+  if (!v) return;
+  v.RateCode = byRef("equipment", v.EquipRef)?.RateCode || "";
+  if (!k) { v.Title = RMCBill.nextNumber(D.dockets.map(x => x.Title), "DK", 5); v.CallRef = c.ClientRef; v.EnteredBy = me(); }
+  await save("dockets", k?.ClientRef, v, `Docket ${v.Title || k.Title}`); route();
+}
+const TS_FIELDS = () => [
+  ["StaffName", "Name", "sel", () => [["", "—"], ...D.staff.filter(s => s.StaffStatus !== "Left").map(s => [s.Title, s.Title]), ["Stevedore gang", "Stevedore gang (shift)"]], { required: true }],
+  ["RateCode", "Trade or shift (pricebook)", "code", r => /^(LAB|STV)-/.test(r.Title), { required: true }],
+  ["StartAt", "Start", "dt", null, { required: true }], ["EndAt", "Finish", "dt"], ["Standby", "Standby / delayed", "yn"],
+  ["Billable", "Charge it to the client", "yn", null, { def: "Yes" }], ["BillToRef", "Charge to (blank = shipowner)", "ref:clients"], ["Notes", "Task / notes", "note"]];
+function labourTab(c, head) {
+  const rows = D.timesheets.filter(x => x.CallRef === c.ClientRef).sort((a, b) => String(a.StartAt).localeCompare(String(b.StartAt)));
+  const hrs = rows.reduce((s, t) => s + (t.EndAt ? RMCBill.minutesBetween(t.StartAt, t.EndAt) / 60 : 0), 0);
+  page(`${head}<div class="card"><div class="bar"><h3>Labour and stevedoring shifts</h3><span class="grow"></span>${canOps() ? `<button class="btn primary" id="addTs">Add time</button>` : ""}</div>
+    <p class="small muted">From the load master's timesheets. Hourly trades are charged per hour (rounded up to ${RULES.LABOUR_ROUND_MIN} minutes, minimum ${RULES.LABOUR_MIN_HOURS} hour); stevedoring shifts (after hours, Saturday, Sunday, public holiday) once per gang shift. ${hrs.toFixed(2)} hours logged.</p>
+    ${rows.length ? `<table><thead><tr><th>Name</th><th>Trade / shift</th><th>Start</th><th>Finish</th><th class="num">Hours</th><th>Charged</th><th>Notes</th></tr></thead><tbody>
+      ${rows.map(t => `<tr class="go" data-ts="${esc(t.ClientRef)}"><td>${esc(t.StaffName)}${t.InvoiceRef ? ' <span class="tag">invoiced</span>' : ""}</td><td>${esc(rateRow(t.RateCode)?.Description || t.RateCode)}</td>
+        <td>${esc(fmtDT(t.StartAt))}</td><td>${t.EndAt ? esc(fmtDT(t.EndAt)) : tag("on shift", "ok")}</td>
+        <td class="num">${t.EndAt ? (RMCBill.minutesBetween(t.StartAt, t.EndAt) / 60).toFixed(2) : ""}</td><td>${t.Billable === "No" ? "No" : esc(nameOf("clients", t.BillToRef || c.OwnerRef))}</td><td>${esc(t.Notes)}</td></tr>`).join("")}
+    </tbody></table>` : `<div class="empty">No time recorded yet.</div>`}</div>`);
+  const add = $("#addTs"); if (add) add.onclick = () => editTime(null, c);
+  $$("[data-ts]").forEach(tr => tr.onclick = () => editTime(byRef("timesheets", tr.dataset.ts), c));
+}
+async function editTime(t, c) {
+  const v = await formDialog(t?.ClientRef ? "Time" : "Add time", TS_FIELDS(), t || { StartAt: nowStamp(), Billable: "Yes" }, { readOnly: !canOps() || !!t?.InvoiceRef,
+    onInput: box => { const n = box.querySelector("[name=StaffName]"), r = box.querySelector("[name=RateCode]"); const s = D.staff.find(x => x.Title === n.value); if (s?.RateCode && !r.value) r.value = s.RateCode; },
+    onDelete: t?.ClientRef && !t.InvoiceRef && canOps() ? () => remove("timesheets", t.ClientRef).then(() => route()) : null });
+  if (!v) return;
+  v.WorkDate = String(v.StartAt).slice(0, 10);
+  if (!t?.ClientRef) { v.CallRef = c?.ClientRef || ""; v.EnteredBy = me(); }
+  await save("timesheets", t?.ClientRef, v, `Time ${v.StaffName}`); route();
+}
+const PROV_FIELDS = () => [
+  ["Kind", "What", "sel", CHOICES.PROVISION_KINDS, { required: true }], ["Qty", "Quantity (litres, or m3 for waste)", "num", null, { required: true }],
+  ["DeliveredAt", "Delivered", "dt"], ["DocketNo", "Docket / meter reading"], ["RateCode", "Pricebook item (blank = the usual one)", "code", r => /^(UT|SUB-WATER)/.test(r.Title)],
+  ["SupplierCost", "Supplier's cost (cost-plus items e.g. fuel)", "num"], ["BillToRef", "Charge to (blank = shipowner)", "ref:clients"], ["Notes", "Notes", "note"]];
+function provisionsTab(c, head) {
+  const rows = D.provisions.filter(x => x.CallRef === c.ClientRef);
+  page(`${head}<div class="card"><div class="bar"><h3>Fresh water, bunker fuel and waste</h3><span class="grow"></span>${canOps() ? `<button class="btn primary" id="addPv">Add</button>` : ""}</div>
+    ${rows.length ? `<table><thead><tr><th>What</th><th class="num">Quantity</th><th>Delivered</th><th>Docket</th><th>Charge to</th><th>Notes</th></tr></thead><tbody>
+      ${rows.map(p => `<tr class="go" data-pv="${esc(p.ClientRef)}"><td>${esc(p.Kind)}${p.InvoiceRef ? ' <span class="tag">invoiced</span>' : ""}</td><td class="num">${esc(p.Qty)}</td><td>${esc(fmtDT(p.DeliveredAt))}</td><td>${esc(p.DocketNo)}</td>
+        <td>${esc(nameOf("clients", p.BillToRef || c.OwnerRef))}</td><td>${esc(p.Notes)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Nothing recorded.</div>`}</div>`);
+  const add = $("#addPv"); if (add) add.onclick = () => editProvision(null, c);
+  $$("[data-pv]").forEach(tr => tr.onclick = () => editProvision(byRef("provisions", tr.dataset.pv), c));
+}
+async function editProvision(p, c) {
+  const v = await formDialog(p ? p.Kind : "Water, fuel or waste", PROV_FIELDS(), p || { Kind: "Fresh water", DeliveredAt: nowStamp() }, { readOnly: !canOps() || !!p?.InvoiceRef,
+    onDelete: p && !p.InvoiceRef && canOps() ? () => remove("provisions", p.ClientRef).then(() => route()) : null });
+  if (!v) return;
+  if (!p) { v.CallRef = c.ClientRef; v.EnteredBy = me(); }
+  v.Title = v.Kind;
+  await save("provisions", p?.ClientRef, v, `${v.Kind} ${v.Qty}`); route();
+}
+
+/* ---------------- Cargo & laydown ---------------- */
+PAGES.cargo = { allowed: () => true, page: () => {
+  const f = S.filter && D.laydowns.some(l => l.ClientRef === S.filter) ? S.filter : "";
+  const wharf = D.cargo.filter(onWharf);
+  const rows = wharf.filter(x => !f || x.LaydownRef === f);
+  const lays = D.laydowns.filter(l => l.Active !== "No");
+  page(`<div class="kpis">${lays.map(l => { const items = wharf.filter(x => x.LaydownRef === l.ClientRef), used = items.reduce((s, x) => s + cargoArea(x), 0), pct = RMCBill.num(l.AreaM2) ? Math.round(used / RMCBill.num(l.AreaM2) * 100) : 0;
+      return `<div class="kpi"><b>${pct}%</b><span>${esc(l.Title)} · ${Math.round(used)} of ${esc(l.AreaM2 || "?")} m2 · ${items.length} lines</span></div>`; }).join("")}
+      <div class="kpi"><b>${wharf.filter(x => !x.LaydownRef).length}</b><span>Not allocated to a laydown</span></div></div>
+    <div class="card"><div class="bar"><h3>Cargo on the wharf</h3><span class="grow"></span>${canOps() ? `<button class="btn" id="impAll">Import Cargo Measure CSV</button>` : ""}</div>
+      <div class="chips" style="margin-bottom:12px"><span class="chip ${f ? "" : "on"}" data-lay="">All areas</span>${lays.map(l => `<span class="chip ${f === l.ClientRef ? "on" : ""}" data-lay="${esc(l.ClientRef)}">${esc(l.Title)}</span>`).join("")}</div>
+      <p class="small muted">Storage is free for the first ${RULES.FREE_STORAGE_DAYS} days (the day it arrives counts as day 1). After that it's charged to the consignee, or to the shipowner when there is no consignee. Area used counts containers at their standard footprint and other cargo at length x width.</p>
+      ${rows.length ? cargoTable(rows) : `<div class="empty">No cargo on the wharf${f ? " in this area" : ""}.</div>`}</div>`);
+  $$("[data-lay]").forEach(ch => ch.onclick = () => { S.filter = ch.dataset.lay; route(); });
+  wireCargo(null);
+  const im = $("#impAll"); if (im) im.onclick = () => importMeasure(null);
+} };
+
+/* =====================================================================
+   LOAD MASTER TABLET
+   Big buttons for the wharf: start / stop each machine (a docket), clock
+   crew on and off (timesheets), record water, and move cargo on and off
+   the wharf (which starts and stops the free-storage clock).
+   Everything works offline and is sent when the tablet is back in range.
+   ===================================================================== */
+let TICK = null;
+PAGES.tablet = { allowed: canOps, page: () => {
+  clearInterval(TICK);
+  const calls = D.calls.filter(ACTIVE_CALL);
+  const c = callOf(S.param) || (calls.length === 1 ? calls[0] : null);
+  if (!c) {
+    page(`<div class="card"><h3>Load master - choose the vessel</h3>${calls.length ? `<div class="tgrid">${calls.map(k => `<a class="tile" href="#/tablet/${esc(k.ClientRef)}" style="text-decoration:none;color:inherit">
+      <b>${esc(vesselOf(k)?.Title || "")}</b><span>${esc(k.Title)} · ${esc(k.Purpose || "")}</span><span>${esc(nameOf("berths", k.BerthRef))}</span>${tag(k.CallStatus)}</a>`).join("")}</div>`
+      : `<div class="empty">No vessel is approved or alongside. Open the call and set its status to Approved or Berthed.</div>`}</div>`);
+    return;
+  }
+  const docks = D.dockets.filter(k => k.CallRef === c.ClientRef);
+  const ts = D.timesheets.filter(t => t.CallRef === c.ClientRef);
+  const eqs = D.equipment.filter(e => e.Active !== "No");
+  const crew = D.staff.filter(s => s.StaffStatus !== "Left" && s.RateCode);
+  const cargo = D.cargo.filter(x => x.CallRef === c.ClientRef && !["Loaded", "Collected"].includes(x.CargoState));
+  const timer = s => `<span class="timer" data-since="${esc(s)}"></span>`;
+  page(`<div class="bar"><h2>${esc(vesselOf(c)?.Title || "")} · ${esc(c.Title)}</h2>${tag(c.CallStatus)}<span class="grow"></span>
+      ${!c.ATA ? `<button class="btn primary" id="tbArr">Vessel alongside now</button>` : ""}${c.ATA && !c.ATD ? `<button class="btn" id="tbDep">Vessel departed now</button>` : ""}
+      <a class="btn" href="#/tablet">Other vessel</a><a class="btn" href="#/call/${esc(c.ClientRef)}">Full call</a></div>
+    <div class="card"><h3>Machinery</h3><div class="tgrid">${eqs.map(e => { const run = docks.find(k => k.EquipRef === e.ClientRef && !k.EndAt);
+      return `<div class="tile ${run ? "run" : ""}"><b>${esc(e.Title)}</b><span class="small muted">${esc(e.Owner === "Subcontract" ? "Subcontracted" + (e.Supplier ? " - " + e.Supplier : "") : "RMC")}</span>
+        ${run ? `${timer(run.StartAt)}<span class="small">${RMCBill.yes(run.Standby) ? "Standby since " : "Since "}${esc(fmtDT(run.StartAt))}</span><button class="btn primary" data-stop="${esc(run.ClientRef)}">Stop</button>`
+              : `<button class="btn primary" data-start="${esc(e.ClientRef)}">Start</button><button class="btn" data-standby="${esc(e.ClientRef)}">Start standby</button>`}</div>`; }).join("")}</div></div>
+    <div class="card"><div class="bar"><h3>Crew</h3><span class="grow"></span><button class="btn" id="tbShift">Record a stevedoring shift</button></div>
+      <div class="tgrid">${crew.map(s => { const on = ts.find(t => t.StaffName === s.Title && !t.EndAt);
+      return `<div class="tile ${on ? "run" : ""}"><b>${esc(s.Title)}</b><span class="small muted">${esc(rateRow(s.RateCode)?.Description || s.RateCode)}</span>
+        ${on ? `${timer(on.StartAt)}<button class="btn primary" data-off="${esc(on.ClientRef)}">Clock off</button>` : `<button class="btn primary" data-on="${esc(s.ClientRef)}">Clock on</button>`}</div>`; }).join("") || `<div class="empty">Add crew with their trade under Staff.</div>`}</div></div>
+    <div class="card"><div class="bar"><h3>Water, fuel and waste</h3><span class="grow"></span><button class="btn primary" id="tbProv">Record a delivery</button></div>
+      ${D.provisions.filter(p => p.CallRef === c.ClientRef).map(p => `<div>${esc(p.Kind)}: <b>${esc(p.Qty)}</b> · ${esc(fmtDT(p.DeliveredAt))}</div>`).join("") || `<div class="muted">Nothing recorded yet.</div>`}</div>
+    <div class="card"><h3>Cargo</h3>${cargo.length ? `<table><thead><tr><th>Marks</th><th>Description</th><th>Dir</th><th>Where</th><th></th></tr></thead><tbody>
+      ${cargo.map(x => `<tr><td>${esc(x.Title)}</td><td>${esc(x.Description)}</td><td>${esc(x.Direction)}</td><td>${esc(x.CargoState || "Expected")}${x.DateIn ? " since " + esc(fmtDate(x.DateIn)) : ""}</td>
+        <td class="nowrap">${cargoButtons(x)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">All cargo for this call is loaded or collected.</div>`}</div>`);
+  const tick = () => $$(".timer[data-since]").forEach(el => { const m = RMCBill.minutesBetween(el.dataset.since, nowStamp()); el.textContent = `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+    if (m / 60 > RMC_TABLET.TIMER_WARN_HOURS) el.style.color = "var(--bad)"; });
+  tick(); TICK = setInterval(() => { if (S.route === "tablet") tick(); else clearInterval(TICK); }, 30000);
+  const startDk = async (eref, standby) => {
+    const e = byRef("equipment", eref);
+    await save("dockets", null, { Title: RMCBill.nextNumber(D.dockets.map(x => x.Title), "DK", 5), CallRef: c.ClientRef, EquipRef: eref, RateCode: e?.RateCode || "",
+      StartAt: nowStamp(), Standby: standby ? "Yes" : "No", EnteredBy: me() }, `${e?.Title} started`);
+    if (c.CallStatus === "Berthed") await save("calls", c.ClientRef, { CallStatus: "Working" });
+    route();
+  };
+  $$("[data-start]").forEach(b => b.onclick = () => startDk(b.dataset.start, false));
+  $$("[data-standby]").forEach(b => b.onclick = () => startDk(b.dataset.standby, true));
+  $$("[data-stop]").forEach(b => b.onclick = async () => {
+    const k = byRef("dockets", b.dataset.stop);
+    const v = await formDialog("Stop " + (byRef("equipment", k.EquipRef)?.Title || ""), [["EndAt", "Stopped", "dt"], ["Operator", "Operator"], ["Activity", "What it did"], ["BillToRef", "Charge to (blank = shipowner)", "ref:clients"]],
+      { ...k, EndAt: nowStamp() }, { ok: "Stop" });
+    if (!v) return; await save("dockets", k.ClientRef, v, "Docket stopped"); route();
+  });
+  $$("[data-on]").forEach(b => b.onclick = async () => { const s = byRef("staff", b.dataset.on);
+    await save("timesheets", null, { StaffName: s.Title, RateCode: s.RateCode, StartAt: nowStamp(), WorkDate: today(), CallRef: c.ClientRef, Billable: "Yes", EnteredBy: me() }, `${s.Title} on`); route(); });
+  $$("[data-off]").forEach(b => b.onclick = async () => { await save("timesheets", b.dataset.off, { EndAt: nowStamp() }, "Clocked off"); route(); });
+  $("#tbShift").onclick = () => editTime({ StaffName: "Stevedore gang", StartAt: nowStamp(), Billable: "Yes" }, c).then(() => {});
+  $("#tbProv").onclick = () => editProvision(null, c);
+  const arr = $("#tbArr"); if (arr) arr.onclick = async () => { await save("calls", c.ClientRef, { ATA: nowStamp(), CallStatus: "Berthed" }); route(); };
+  const dep = $("#tbDep"); if (dep) dep.onclick = async () => {
+    const running = docks.filter(k => !k.EndAt).length + ts.filter(t => !t.EndAt).length;
+    if (!(await ask(`Record ${vesselOf(c)?.Title} as departed now?${running ? `\n${running} machine(s) / crew are still running - stop them first if they've finished.` : ""}`))) return;
+    await save("calls", c.ClientRef, { ATD: nowStamp(), CallStatus: "Departed" }); route();
+  };
+  $$("[data-mv]").forEach(b => b.onclick = async () => {
+    const [ref, state] = b.dataset.mv.split("|"), x = byRef("cargo", ref), f = { CargoState: state };
+    if (state === "On wharf" && !x.DateIn) f.DateIn = today();
+    if ((state === "Loaded" || state === "Collected") && !x.DateOut) f.DateOut = today();
+    await save("cargo", ref, f, `${x.Title} ${state}`); route();
+  });
+} };
+function cargoButtons(x) {
+  const b = (state, label) => `<button class="btn sm" data-mv="${esc(x.ClientRef)}|${state}">${label}</button> `;
+  if (x.Direction === "Discharge") return x.DateIn ? b("Collected", "Collected by truck") : b("On wharf", "Discharged to laydown") + b("Collected", "Straight onto truck");
+  return x.DateIn ? b("Loaded", "Loaded on vessel") : b("On wharf", "Received on wharf") + b("Loaded", "Straight to vessel");
+}
+
+/* =====================================================================
+   WHARF OPERATIONS REPORT & POB TRACKER (same sections as RMC's own
+   fortnightly report): payroll timesheet summary, operational summary per
+   day, vessel operations & cargo receivals log, daily POB & shift log.
+   Includes yard time that isn't charged to any vessel.
+   ===================================================================== */
+const OPS_FIELDS = [["LogDate", "Date", "date", null, { required: true }], ["Title", "Vessel name / client", "text", null, { required: true }],
+  ["CallRef", "Vessel call (optional)", "ref:calls"], ["Voyage", "Voyage / ref"], ["OperatorRef", "Operator (client)", "ref:clients"],
+  ["OperationType", "Operation type", "sel", CHOICES.OPS_TYPES], ["OpsStatus", "Status", "sel", CHOICES.OPS_STATUSES], ["Details", "Cargo details / descriptions", "note"]];
+PAGES.report = { allowed: () => true, page: () => {
+  const to = S.repTo || today(), from = S.repFrom || addDays(to, -13);
+  const inP = d => { const x = String(d || "").slice(0, 10); return x >= from && x <= to; };
+  const ts = D.timesheets.filter(t => inP(t.StartAt || t.WorkDate) && t.EndAt).sort((a, b) => String(a.StartAt).localeCompare(String(b.StartAt)));
+  const logs = D.opsLog.filter(l => inP(l.LogDate)).sort((a, b) => String(a.LogDate).localeCompare(String(b.LogDate)));
+  const hrs = t => RMCBill.minutesBetween(t.StartAt, t.EndAt) / 60;
+  const people = [...new Set(ts.map(t => t.StaffName))].sort();
+  const days = [...new Set([...ts.map(t => String(t.StartAt).slice(0, 10)), ...logs.map(l => l.LogDate)])].sort();
+  const task = t => t.CallRef ? `${vesselOf(callOf(t.CallRef))?.Title || ""} ${callOf(t.CallRef)?.Title || ""}` : (t.Notes || "Yard");
+  page(`<div class="card noprint"><div class="bar"><h3>Wharf operations report &amp; POB tracker</h3><span class="grow"></span>
+      <label style="margin:0">From <input type="date" id="rf" value="${from}"></label><label style="margin:0">To <input type="date" id="rt" value="${to}"></label>
+      ${canOps() ? `<button class="btn" id="addLog">Add to the ops log</button><button class="btn" id="addYard">Add yard time (no vessel)</button>` : ""}<button class="btn primary" onclick="print()">Print</button></div></div>
+    <div class="card"><h3>Payroll timesheet summary · ${esc(fmtDate(from))} - ${esc(fmtDate(to))}</h3>
+      ${people.length ? `<table><thead><tr><th>Staff name</th><th class="num">Total hours worked</th><th class="num">No of days worked</th><th class="num">Charged to clients (h)</th></tr></thead><tbody>
+        ${people.map(n => { const mine = ts.filter(t => t.StaffName === n), h = mine.reduce((s, t) => s + hrs(t), 0), b = mine.filter(t => t.Billable !== "No").reduce((s, t) => s + hrs(t), 0);
+          return `<tr><td>${esc(n)}</td><td class="num">${h.toFixed(2)}</td><td class="num">${(h / CHOICES.HOURS_PER_DAY).toFixed(1)}</td><td class="num">${b.toFixed(2)}</td></tr>`; }).join("")}
+        <tr class="sub"><td>Grand total logged</td><td class="num">${ts.reduce((s, t) => s + hrs(t), 0).toFixed(2)}</td><td></td><td></td></tr></tbody></table>` : `<div class="empty">No time recorded in this period.</div>`}</div>
+    <div class="card"><h3>Operational summary</h3>${days.length ? `<table><thead><tr><th>Date</th><th class="num">Personnel on board</th><th class="num">Tasks logged</th><th>Vessel / status highlight</th></tr></thead><tbody>
+      ${days.map(d => `<tr><td>${esc(fmtDate(d))}</td><td class="num">${new Set(ts.filter(t => String(t.StartAt).startsWith(d)).map(t => t.StaffName)).size}</td>
+        <td class="num">${logs.filter(l => l.LogDate === d).length}</td><td>${esc([...new Set(logs.filter(l => l.LogDate === d).map(l => l.Title))].join(", "))}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Nothing in this period.</div>`}</div>
+    <div class="card"><h3>Vessel operations &amp; cargo receivals log</h3>${logs.length ? `<table><thead><tr><th>Date</th><th>Vessel name / client</th><th>Voyage / ref</th><th>Operator</th><th>Operation type</th><th>Cargo details</th><th>Status</th></tr></thead><tbody>
+      ${logs.map(l => `<tr class="go" data-log="${esc(l.ClientRef)}"><td>${esc(fmtDate(l.LogDate))}</td><td>${esc(l.Title)}</td><td>${esc(l.Voyage || callOf(l.CallRef)?.Title || "")}</td><td>${esc(nameOf("clients", l.OperatorRef))}</td>
+        <td>${esc(l.OperationType)}</td><td>${esc(l.Details)}</td><td>${tag(l.OpsStatus || "Ongoing", { Completed: "ok", Hold: "bad", Ongoing: "info" }[l.OpsStatus] || "info")}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No log entries in this period.</div>`}</div>
+    <div class="card"><h3>Daily wharf personnel on board (POB) &amp; shift log</h3>${ts.length ? `<table><thead><tr><th>Date</th><th>Staff name</th><th>Assigned vessel / task</th><th>Start</th><th>End</th><th class="num">Total hours</th></tr></thead><tbody>
+      ${ts.map(t => `<tr><td>${esc(fmtDate(t.StartAt))}</td><td>${esc(t.StaffName)}</td><td>${esc(task(t))}</td><td>${esc(String(t.StartAt).slice(11, 16))}</td><td>${esc(String(t.EndAt).slice(11, 16))}</td><td class="num">${hrs(t).toFixed(2)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No shifts in this period.</div>`}</div>`);
+  $("#rf").onchange = e => { S.repFrom = e.target.value; route(); };
+  $("#rt").onchange = e => { S.repTo = e.target.value; route(); };
+  const editLog = async l => {
+    const v = await formDialog(l ? "Ops log entry" : "Add to the ops log", OPS_FIELDS, l || { LogDate: today(), OpsStatus: "Ongoing" }, { readOnly: !canOps(),
+      onDelete: l && canOps() ? () => remove("opsLog", l.ClientRef).then(() => route()) : null });
+    if (v) { await save("opsLog", l?.ClientRef, v, `Ops log ${v.Title}`); route(); }
+  };
+  const al = $("#addLog"); if (al) al.onclick = () => editLog(null);
+  const ay = $("#addYard"); if (ay) ay.onclick = () => editTime({ StartAt: nowStamp(), Billable: "No" }, null);
+  $$("[data-log]").forEach(tr => tr.onclick = () => editLog(byRef("opsLog", tr.dataset.log)));
+} };

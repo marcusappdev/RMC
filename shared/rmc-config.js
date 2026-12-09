@@ -1,0 +1,118 @@
+/* =====================================================================
+   RMC Wharf - the ONLY file that changes between tenants.
+
+   Starts on Concept Group's tenant (site /sites/RMC). When RMC's own
+   Microsoft 365 tenancy is set up, give it its own copy of this file
+   (new CLIENT_ID, TENANT_ID, SP_HOST, SITE_PATH) and run
+   setup/Setup-RMC-Wharf.ps1 against the new site. No code changes.
+
+   While CLIENT_ID starts with "<<" the app runs in DEMO mode: no Microsoft
+   sign-in, nothing read from or saved to SharePoint (data stays in this
+   browser), and sample berths, laydowns, equipment and a client are loaded.
+
+   IDs and addresses only. Never put client lists, invoices, staff details,
+   bank account numbers or passwords in this repository.
+   ===================================================================== */
+const RMC_TENANT = {
+  CLIENT_ID: "<<RMC Wharf app client ID>>",            // Entra app "RMC Wharf" (SPA) - not created yet: DEMO mode
+  TENANT_ID: "ea9e105c-2df6-47ef-a8e3-b4aa1d788423",    // Concept Group (until RMC's own tenancy exists)
+  SP_HOST:   "conceptcompg.sharepoint.com",
+  SITE_PATH: "/sites/RMC"
+};
+
+/* =====================================================================
+   Branding and names
+     COMPANY      - shown on the sign-in page and screens
+     SHORT        - short name for page titles and messages
+     LIST_PREFIX  - start of every SharePoint list / library name
+                    (RMC_ -> RMC_Calls). Must match the setup script's $Prefix.
+     OFFICE_GROUP - SharePoint group whose members can read/write the lists
+     STORE_TAG    - keeps this site's offline data apart from other copies
+                    opened in the same browser (null = use the site address)
+   ===================================================================== */
+const RMC_BRAND = {
+  COMPANY:      "RMC Port Kennedy Wharf",
+  SHORT:        "RMC",
+  LIST_PREFIX:  "RMC_",
+  OFFICE_GROUP: "RMC Wharf Office",
+  STORE_TAG:    null
+};
+
+/* =====================================================================
+   The business that issues the invoices. Printed at the top of every
+   quotation and tax invoice (from RMC's own RMCPKW invoices).
+   Bank accounts, payment terms wording and the signatory are NOT kept
+   here: an Admin enters them under Settings (they are saved in SharePoint).
+   ===================================================================== */
+const RMC_ISSUER = {
+  NAME:        "RMC PORT KENNEDY WHARF",
+  SUB:         "STARBOARDSIDE MARINE & COMMERCIAL PRECINCT",
+  BUS_REG:     "6-137344017",
+  TIN:         "500079915",
+  ADDRESS:     ["C/- POB 6861", "Boroko NCD", "Papua New Guinea"],
+  PHONE:       "+675 7399 3350",
+  INV_PREFIX:  "RMCPKW",          // tax invoice numbers RMCPKW0157, RMCPKW0158 ...
+  INV_DIGITS:  4,
+  QUOTE_PREFIX:"RMCQ",
+  CURRENCY:    "PGK"
+};
+
+/* =====================================================================
+   Rules. Every one of these is a business rule RMC gave us, or a guess
+   marked GUESS for RMC to confirm.
+   ===================================================================== */
+const RMC_RULES = {
+  GST_RATE:            0.10,      // rates in the pricebook EXCLUDE GST (tariff: "All Rates Exclusive of GST")
+  FREE_STORAGE_DAYS:   5,         // five days free storage before loading / after unloading
+  STORAGE_DAY_COUNT:   "inclusive", // GUESS: the day cargo arrives counts as day 1 ("inclusive"), or "nights"
+  EQUIP_BLOCK_MIN:     30,        // RMC machinery is charged per 30-minute increment
+  EQUIP_MIN_HOURS:     1,         // tariff 14: Equipment Hire minimum 1 hour
+  CRANE_MIN_HOURS:     4,         // tariff 4: Crane minimum hire 4 hours
+  LABOUR_MIN_HOURS:    1,         // tariff 14: Labour minimum 1 hour
+  LABOUR_ROUND_MIN:    30,        // GUESS: labour hours rounded up to the next 30 minutes
+  BERTH_MIN_HOURS:     1,         // tariff 14: Berthage minimum 1 hour
+  STANDBY_EQUIP_PCT:   50,        // tariff 12: crane / forklift standby 50% of hire rate
+  DG_BREAKBULK_PCT:    20,        // tariff 3: Breakbulk DG = normal rate + 20%
+  MIN_BB_RT:           1,         // Breakbulk minimum 1 CBM / 1 revenue tonne
+  SUBCONTRACT_MARKUP:  15,        // GUESS: % added to subcontractor cost when the pricebook has no sell rate
+  INVOICE_DUE_DAYS:    30,        // "30 Days from date of Invoice" (RMCPKW0152). Per client on the Clients page
+  QUOTE_VALID_DAYS:    30,
+  INTEREST_NOTE:       "Interest 2% per Calendar Month",
+  FCWT_NOTE:           "\"NOT SUBJECT TO FCWT\""
+};
+
+/* Roles (RMC_Staff list, HubRole column). Which screens each role opens is in
+   index.html (ACCESS). SharePoint's group decides who can read or change data. */
+const RMC_ROLES = ["Admin", "Office", "LoadMaster", "Viewer"];
+
+/* Starting lists offered on the forms. Admins can change berths, laydown areas
+   and equipment in the app (Setup); these are only used in DEMO mode. */
+const RMC_CHOICES = {
+  CALL_STATUSES:  ["Applied", "Approved", "Berthed", "Working", "Completed", "Departed", "Invoiced", "Cancelled"],
+  CALL_PURPOSES:  ["Discharge", "Load", "Discharge & load", "Provisioning only", "Lay-up / alongside"],
+  CLIENT_TYPES:   ["Shipowner", "Charterer", "Agent", "Consignee", "Shipper", "Other"],
+  CARGO_KINDS:    ["Container", "Breakbulk", "Machinery", "Vehicle", "Heavy lift", "Bulk / aggregate"],
+  CARGO_STATES:   ["Expected", "On wharf", "Under crane", "Loaded", "Discharged", "Collected"],
+  DIRECTIONS:     ["Discharge", "Load", "Backload"],
+  SHIFT_TYPES:    ["Normal", "After hours", "Saturday", "Saturday night", "Sunday", "Public holiday"],
+  OPS_TYPES:      ["Cargo receivals", "Cargo collection", "Vessel loading", "Vessel discharge", "Backload", "Vessel operations", "Yard work", "Other"],
+  OPS_STATUSES:   ["Ongoing", "Completed", "Hold"],
+  HOURS_PER_DAY:  10,             // the wharf ops report counts days worked as hours / 10
+  PROVISION_KINDS:["Fresh water", "Fresh water (3rd party)", "Bunker fuel", "General waste", "Oil waste", "Other"],
+  EQUIP_TYPES:    ["Crane", "Forklift", "Telehandler", "Side loader", "Reach stacker", "Excavator", "Dump truck", "Water truck", "Duramats", "Other"],
+  DEMO_BERTHS:    [["Main wharf", "Wharf", 120], ["RORO ramp", "Ramp", 80]],
+  DEMO_LAYDOWNS:  [["Laydown A (containers)", "Open", 1800], ["Laydown B (breakbulk)", "Open", 2400], ["Covered store", "Covered", 600], ["DG compound", "DG", 150]],
+  DEMO_EQUIPMENT: [
+    ["32T Forklift", "Forklift", "RMC", "EQ-FORK32"], ["3.5T Forklift", "Forklift", "RMC", "EQ-FORK35"],
+    ["3.5T Telehandler", "Telehandler", "RMC", "EQ-TELE"], ["Kobelco 180T crawler crane", "Crane", "RMC", "CRANE-180"],
+    ["Side loader", "Side loader", "Subcontract", "SUB-SIDELOADER"], ["Reach stacker", "Reach stacker", "Subcontract", "SUB-REACH"],
+    ["Excavator", "Excavator", "RMC", "EQ-EXCAV"], ["Dump truck", "Dump truck", "Subcontract", "SUB-DUMP"],
+    ["Water delivery truck", "Water truck", "Subcontract", "SUB-WATERTRUCK"], ["Duramats", "Duramats", "Subcontract", "DURAMAT"]
+  ]
+};
+
+/* Load-master tablet: how long a device keeps a running timer without a stop
+   before it asks (a forgotten timer). Hours. */
+const RMC_TABLET = { TIMER_WARN_HOURS: 10 };
+
+if (typeof module !== "undefined") module.exports = { RMC_TENANT, RMC_BRAND, RMC_ISSUER, RMC_RULES, RMC_ROLES, RMC_CHOICES, RMC_TABLET };

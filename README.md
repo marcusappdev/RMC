@@ -101,6 +101,15 @@ rates file (columns `Code, Category, Description, Unit, Basis, Rate, Owner, Note
 Bank accounts, the signatory and the invoice contact are entered under **Settings** and kept in
 `RMC_Settings`. `.gitignore` blocks CSV, Excel, PDF and ZIP files.
 
+## Sample data
+
+**Settings → Sample data** (Admin only) loads a sample data file (JSON): clients, vessels, vessel calls with
+manifests, machinery dockets, timesheets, provisions and ops log entries. The file is not in this repository
+because it holds real client and crew names. Every sample record's `ClientRef` starts with `sample-`, so
+**Remove sample data** takes them all out again, through SharePoint like any other change. Berths, laydown areas
+and equipment that already exist with the same name are used instead of being added twice, and loading the same
+file again adds nothing new. The app never changes the Staff list from a sample file.
+
 ## The Cargo Measure app
 
 The RMC Cargo Measure phone app's CSV export goes straight into a manifest (or into the Cargo page,

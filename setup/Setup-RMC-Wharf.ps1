@@ -76,7 +76,10 @@ function Ensure-List($name, $template, $description) {
 }
 # Plain text column ("Text", up to 255) or long text ("Note") or number ("Number")
 function Ensure-Field($list, $name, $type, [switch]$Indexed) {
+    # Look by internal name and by display name: SharePoint gives a name that looks like a
+    # spreadsheet cell (M3) a different internal name, so a lookup by internal name alone misses it.
     $f = $null; try { $f = Get-PnPField -List $list -Identity $name -ErrorAction Stop } catch { $f = $null }
+    if (-not $f) { $f = Get-PnPField -List $list | Where-Object { $_.Title -eq $name } | Select-Object -First 1 }
     if ($f) { Skip "  $list.$name" }
     else {
         Add-PnPField -List $list -DisplayName $name -InternalName $name -Type $type -AddToDefaultView | Out-Null

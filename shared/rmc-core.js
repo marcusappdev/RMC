@@ -120,17 +120,35 @@ async function graph(path, opts = {}, tries = 0) {
   return r.status === 204 ? null : r.json();
 }
 async function getSite() { siteId = (await graph(`/sites/${RMC_TENANT.SP_HOST}:${RMC_TENANT.SITE_PATH}`)).id; }
+/* Column names: SharePoint gives some columns an internal name that differs from the name the
+   set-up script asked for - a name that looks like a spreadsheet cell (M3) is one. The app keeps
+   using its own names and translates them, list by list, from the list's columns. */
+const COLS = {};
+async function colsOf(list) {
+  if (DEMO) return null;
+  if (COLS[list] === undefined) {
+    try {
+      const j = await graph(`/sites/${siteId}/lists/${list}/columns?$select=name,displayName&$top=500`);
+      const toSP = {}, fromSP = {};
+      for (const c of j.value || []) if (c.name && c.displayName && c.name !== c.displayName && /^[A-Za-z][A-Za-z0-9]*$/.test(c.displayName)) { toSP[c.displayName] = c.name; fromSP[c.name] = c.displayName; }
+      COLS[list] = { toSP, fromSP };
+    } catch (e) { if (isNetErr(e)) throw e; COLS[list] = null; }
+  }
+  return COLS[list];
+}
+const rename = (o, m) => { if (!m || !Object.keys(m).length) return o; const r = {}; for (const [k, v] of Object.entries(o)) r[m[k] || k] = v; return r; };
 async function listItems(list) {
   if (DEMO) return (await kvGet("demo:" + list)) || [];
+  const cm = await colsOf(list);
   let url = `/sites/${siteId}/lists/${list}/items?expand=fields&$top=999`, out = [];
-  while (url) { const j = await graph(url); out.push(...j.value.map(i => ({ id: i.id, ...i.fields }))); url = j["@odata.nextLink"]; }
+  while (url) { const j = await graph(url); out.push(...j.value.map(i => ({ id: i.id, ...rename(i.fields, cm?.fromSP) }))); url = j["@odata.nextLink"]; }
   return out;
 }
 async function findByRef(list, ref) {
   if (DEMO) return ((await kvGet("demo:" + list)) || []).find(x => x.ClientRef === ref) || null;
   const j = await graph(`/sites/${siteId}/lists/${list}/items?$filter=fields/ClientRef eq '${ref}'&expand=fields&$top=1`,
     { headers: { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" } });
-  const it = j.value?.[0]; return it ? { id: it.id, ...it.fields } : null;
+  const it = j.value?.[0]; return it ? { id: it.id, ...rename(it.fields, (await colsOf(list))?.fromSP) } : null;
 }
 /* Create or update with field fallback: strip columns SharePoint doesn't know and retry.
    Any column that had a value is remembered in SKIPPED, and the app shows a red warning. */
@@ -143,17 +161,19 @@ async function saveItem(list, id, fields) {
     await kvSet("demo:" + list, rows); return { ...row };
   }
   const base = `/sites/${siteId}/lists/${list}/items`;
-  let f = { ...fields };
+  const cm = await colsOf(list);
+  let f = rename(fields, cm?.toSP);
   for (let attempt = 0; attempt < 10; attempt++) {
     try {
       const res = id ? await graph(`${base}/${id}/fields`, { method: "PATCH", body: JSON.stringify(f) })
                      : await graph(base, { method: "POST", body: JSON.stringify({ fields: f }) });
-      return id ? { id, ...res } : { id: res.id, ...res.fields };
+      return id ? { id, ...rename(res, cm?.fromSP) } : { id: res.id, ...rename(res.fields, cm?.fromSP) };
     } catch (e) {
       const m = /Field '([^']+)' is not recognized/i.exec(e.message);
       if (m && m[1] in f) {
         console.warn("Column not on list, skipped:", list, m[1]);
-        if (f[m[1]] !== "" && f[m[1]] != null) { SKIPPED.add(`${list}.${m[1]}`); SYNC.onChange(); toast(`Not saved: ${m[1]} - SharePoint has no such column (run the set-up script)`); }
+        const nm = cm?.fromSP[m[1]] || m[1];
+        if (f[m[1]] !== "" && f[m[1]] != null) { SKIPPED.add(`${list}.${nm}`); SYNC.onChange(); toast(`Not saved: ${nm} - SharePoint has no such column (run the set-up script)`); }
         delete f[m[1]]; continue;
       }
       throw e;

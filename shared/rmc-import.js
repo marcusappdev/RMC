@@ -12,8 +12,8 @@
 (function (root) {
   function parseCSV(text) {
     text = String(text || "").replace(/^﻿/, "");
-    const first = text.split(/\r?\n/, 1)[0] || "";
-    const sep = (first.match(/\t/g) || []).length > (first.match(/,/g) || []).length ? "\t" : ",";
+    const head = text.split(/\r?\n/).slice(0, 30).join("\n");     // title rows above the table may have no separators
+    const sep = (head.match(/\t/g) || []).length > (head.match(/,/g) || []).length ? "\t" : ",";
     const rows = []; let row = [], cell = "", q = false;
     for (let i = 0; i < text.length; i++) {
       const ch = text[i];
@@ -72,36 +72,66 @@
     }).filter(x => x.M3 > 0 || x.Kg > 0 || x.Title);
   }
 
-  /* A client's manifest pasted from Excel. Columns are matched by their heading, so the
-     order doesn't matter: Marks / Container no, Description, Type (FCL / MTY / BB),
-     Size (20 FT), Qty, Length, Width, Height (m, or mm when over 50), M3, Weight (kg),
-     Tonnes, Consignee, DG / Hazardous. */
+  /* A manifest pasted from Excel. Columns are matched by their headings, so the order doesn't
+     matter, and title rows above the heading row are skipped. Handles the formats seen so far:
+       - RMC's own cargo manifest / loading list: Item, Cargo type (Pallets, 20, 40, BB, Bundles,
+         Drums), Qty, Description, Hazardous, Length, Width, Height (m, or mm over 50), M3, Weight (kg)
+       - a shipping line's export manifest: Shipper, Consignee, Container / Seal, Cargo description,
+         Gross weight (tonnes), Cubic meter, with "8 X 20FT CONTAINERS" / "BREAK BULK" heading rows
+     The cargo owner (charged separately) is the consignee, or else the shipper; a blank owner
+     carries down from the row above, as these manifests only name it on the first row of a block. */
+  const BOX_NO = /\b([A-Z]{4})\s?-?(\d{6,7})\b/;
+  const HEAD_WORDS = /^(item|qty|quantity|description|cargo_description|container|weight|gross_weight|consignee|shipper|marks|m3|cubic)/;
   function fromPastedManifest(rows) {
-    const recs = objects(rows);
+    const hi = Math.max(0, rows.findIndex(r => r.filter(c => HEAD_WORDS.test(String(c).trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"))).length >= 3));
+    const recs = objects(rows.slice(hi));
+    const heads = recs.length ? Object.keys(recs[0]) : [];
     const pick = (r, ...keys) => { for (const k of keys) for (const h in r) if (h === k || h.startsWith(k)) { if (r[h] !== "") return r[h]; } return ""; };
     const m = v => { const x = n(v); return x > 50 ? x / 1000 : x; };           // 1150 mm -> 1.15 m
-    return recs.map(r => {
-      const marks = pick(r, "container_number", "container_no", "container", "marks", "item_no", "sn", "item");
+    // Weight: a heading that says kg is kilograms; "tonne"/"tons" is tonnes; a bare "weight" / "gross weight"
+    // is tonnes when no value is over 100 (a shipping line's manifest), else kilograms.
+    const kgHead = heads.find(h => /weight.*kg|^kg/.test(h)), tHead = heads.find(h => /ton/.test(h));
+    const bareW = heads.find(h => /weight/.test(h) && h !== kgHead && h !== tHead);
+    const bareIsT = bareW && recs.every(r => n(r[bareW]) <= 100);
+    let size = "", mode = "", owner = "";
+    const out = [];
+    for (const r of recs) {
+      const all = Object.values(r).join(" ").toUpperCase();
+      // heading rows: "8 X 20FT CONTAINERS", "1 X 40FT CONTAINER", "BREAK BULK"
+      const sec = /(\d+)\s*X\s*(10|20|40|45)\s*FT/.exec(all);
+      const isHeading = !BOX_NO.test(all) && (sec || /^\W*BREAK\s*BULK\W*$/.test(all.trim()) || /CONTAINER NUMBERS? FOR/.test(all));
+      const who = pick(r, "consignee", "shipper", "receiving_company");
+      if (who) owner = who;
+      if (isHeading) { if (sec) { size = sec[2]; mode = "box"; } else if (/BREAK/.test(all)) mode = "bb"; continue; }
       const type = pick(r, "cargo_type", "type", "status").toUpperCase();
-      const size = pick(r, "size", "uom").replace(/\D/g, "");
-      const isBox = /FCL|MTY|EMPTY|GP|HC/.test(type) || /^[A-Z]{4}\s?-?\d{6,7}$/.test(marks.toUpperCase());
+      const desc = pick(r, "cargo_description", "description", "desc", "item_description");
+      const boxCol = pick(r, "container_number", "container_no", "container_seal", "container");
+      const found = BOX_NO.exec((boxCol + " " + desc + " " + pick(r, "marks")).toUpperCase());
+      const typeSize = /^(10|20|40|45)\b/.exec(type)?.[1] || /(10|20|40)\s*FT/.exec(pick(r, "size", "uom").toUpperCase())?.[1] || "";
+      const isBox = !!found || !!typeSize || /\b(FCL|MTY|EMPTY)\b/.test(type) || (mode === "box" && !!boxCol);
       const qty = n(pick(r, "qty", "quantity")) || 1;
       const L = m(pick(r, "length", "l")), W = m(pick(r, "width", "w")), H = m(pick(r, "height", "h"));
-      const kgCol = n(pick(r, "t_weight_kg", "total_weight", "weight_kg", "weight", "kg"));
-      const t = n(pick(r, "weight_tons", "tonnes", "tons"));
-      const kg = kgCol || t * 1000;
-      const m3 = n(pick(r, "total_m3", "m3", "cbm")) || L * W * H * qty;
-      return {
-        Title: marks, Description: pick(r, "description", "desc", "item_description"),
-        CargoKind: isBox ? "Container" : "Breakbulk",
-        Size: isBox ? (size === "40" ? "40" : size === "10" ? "10" : "20") : "",
+      const kg = (kgHead ? n(r[kgHead]) : 0) || (tHead ? n(r[tHead]) * 1000 : 0) || (bareW ? n(r[bareW]) * (bareIsT ? 1000 : 1) : 0);
+      const m3col = n(pick(r, "total_m3", "cubic", "cbm")) || n(r.m3);
+      const m3 = m3col || L * W * H * qty;
+      const marks = found ? `${found[1]} ${found[2]}` : pick(r, "marks", "item_no", "sn", "item", "bl_no");
+      const text = desc || (found ? "" : boxCol);
+      if (!marks && !text) continue;
+      if (/^TOTAL\b/.test(all.trim()) || /\bTOTAL\b/.test(String(marks).toUpperCase())) continue;
+      const vehicle = /\b(TRUCK|EXCAVATOR|DOZER|GRADER|LOADER|FORKLIFT|TRACTOR|VEHICLE|UTE|LAND ?CRUISER)\b/.test((text + " " + type).toUpperCase());
+      out.push({
+        Title: String(marks || text).slice(0, 255), Description: found && desc ? desc : text,
+        CargoKind: isBox ? "Container" : vehicle ? "Machinery" : "Breakbulk",
+        Size: isBox ? ({ "40": "40", "45": "40", "10": "10" }[typeSize || size] || "20") : "",
         Box: isBox ? (/MTY|EMPTY/.test(type) ? "MTY" : "FCL") : "",
-        Qty: qty, LengthM: L, WidthM: W, HeightM: H, M3: r3(m3), Kg: Math.round(kg), RT: r3(Math.max(m3, kg / 1000)),
+        Qty: isBox ? 1 : qty, LengthM: L, WidthM: W, HeightM: H, M3: r3(m3), Kg: Math.round(kg), RT: r3(Math.max(m3, kg / 1000)),
         DG: /^y/i.test(pick(r, "hazardous", "dg")) ? "Yes" : "No",
-        ConsigneeName: pick(r, "consignee", "receiving_company"),
+        ConsigneeName: owner,
+        Notes: [pick(r, "supplier") && "Supplier: " + pick(r, "supplier"), pick(r, "comments", "remark"), /^y/i.test(pick(r, "can_the", "top_loaded")) ? "Can be top loaded" : ""].filter(Boolean).join(" | "),
         Source: "Pasted manifest"
-      };
-    }).filter(x => x.Title || x.Description);
+      });
+    }
+    return out;
   }
 
   /* Private pricebook CSV: Code, Category, Description, Unit, Basis, Rate, Owner, Notes, SortOrder */

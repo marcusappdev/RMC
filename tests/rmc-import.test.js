@@ -37,3 +37,45 @@ test("pricebook CSV -> rate rows; blank rate = POA", () => {
   const r = I.ratesFromCSV(I.parseCSV("Code,Category,Description,Unit,Basis,Rate,Owner,Notes,SortOrder\nld-bb,L,Breakbulk,R/T,rt,1.50,RMC,,3\nX,L,Quote,each,each,,RMC,,4"));
   assert.equal(r[0].Title, "LD-BB"); assert.equal(r[0].Rate, 1.5); assert.equal(r[1].Rate, null);
 });
+
+// Shapes of real manifests, with made-up names and numbers
+test("shipping line export manifest: heading rows, owner carried down, weight in tonnes", () => {
+  const T = "\t";
+  const rows = I.parseCSV([
+    "ACME SHIPPING LTD", "EXPORT CARGO MANIFEST",
+    ["Item", "BL No.", "Shipper", "Consignee", "Container/ Seal", "Supplier", "Cargo Description", "Gross Weight", "Cubic Meter", "Remark"].join(T),
+    ["1", "", "Alpha Builders", "Alpha Builders", "", "", "2 X 20FT CONTAINERS", "", "", ""].join(T),
+    ["", "", "", "", "ABCU 1234567", "Cement Co", "CEMENT", "30", "30", ""].join(T),
+    ["", "", "", "", "ABCU 7654321", "Steel Co", "FC STEEL", "22", "22", ""].join(T),
+    ["", "", "", "", "", "", "1 X 40FT CONTAINER", "", "", ""].join(T),
+    ["", "", "", "", "XYZU 1111111", "", "FRAMES", "30", "30", ""].join(T),
+    ["", "", "", "", "", "", "BREAK BULK", "", "", ""].join(T),
+    ["", "", "Beta Fuel Ltd", "", "", "", "27 X FULL FUEL DRUMS", "5.4", "5.4", ""].join(T),
+    ["", "", "Alpha Builders", "", "", "", "3TON ISUZU DUMP TRUCK", "3", "3", ""].join(T),
+    ["", "", "", "", "", "", "", "TOTAL 90.4", "", ""].join(T)].join("\n"));
+  const x = I.fromPastedManifest(rows);
+  assert.equal(x.length, 5);
+  assert.deepEqual(x.slice(0, 3).map(l => [l.Title, l.CargoKind, l.Size, l.Kg, l.ConsigneeName]),
+    [["ABCU 1234567", "Container", "20", 30000, "Alpha Builders"], ["ABCU 7654321", "Container", "20", 22000, "Alpha Builders"], ["XYZU 1111111", "Container", "40", 30000, "Alpha Builders"]]);
+  assert.equal(x[3].CargoKind, "Breakbulk"); assert.equal(x[3].ConsigneeName, "Beta Fuel Ltd"); assert.equal(x[3].Kg, 5400);
+  assert.equal(x[4].CargoKind, "Machinery"); assert.equal(x[4].ConsigneeName, "Alpha Builders");
+});
+
+test("RMC loading list: cargo type 20 / 40 is the container size, number in the description, kg column", () => {
+  const T = "\t";
+  const rows = I.parseCSV([
+    "CARGO MANIFEST",
+    ["Item", "Cargo type", "Qty", "Description", "Hazardous (y/n)", "UOM", "Length", "Width", "Height", "M3", "Total M3", "Weight (kg)", "T. Weight (tonne)", "Can the cargo be top loaded", "Comments"].join(T),
+    ["1", "Pallets", "10", "SAND BAGS", "N", "KG", "", "", "", "0", "0", "20000", "20", "Y", "Client A"].join(T),
+    ["4", "20", "1", "ABCU 2019674", "N", "KG", "", "", "", "0", "0", "30000", "30", "N", "CEMENT"].join(T),
+    ["10", "40", "1", "XYZU 7027833", "N", "KG", "", "", "", "0", "0", "30000", "30", "N", "FRAMES"].join(T),
+    ["18", "DRUMS", "27", "FUEL DRUMS", "Y", "KG", "", "", "", "0", "0", "5400", "5", "N", "Fuel Co"].join(T),
+    ["25", "BUNDLES", "50", "SHS Galvanised", "N", "KG", "8.00", "", "", "0", "0", "30000", "30", "N", "Steel Co"].join(T),
+    ["TOTAL", "", "196", "", "", "", "", "", "", "", "0", "115400", "115", "", ""].join(T)].join("\n"));
+  const x = I.fromPastedManifest(rows);
+  assert.equal(x.length, 5);
+  assert.deepEqual([x[1].Title, x[1].CargoKind, x[1].Size, x[1].Kg], ["ABCU 2019674", "Container", "20", 30000]);
+  assert.equal(x[2].Size, "40");
+  assert.equal(x[0].CargoKind, "Breakbulk"); assert.equal(x[0].RT, 20); assert.match(x[0].Notes, /top loaded/);
+  assert.equal(x[3].DG, "Yes"); assert.equal(x[3].Qty, 27);
+});

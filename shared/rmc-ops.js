@@ -31,7 +31,10 @@ PAGES[""] = { allowed: () => true, page: () => {
   const late = wharf.map(c => ({ c, s: freeInfo(c) })).filter(x => x.s.days >= RULES.FREE_STORAGE_DAYS - 1).sort((a, b) => b.s.days - a.s.days);
   const running = [...D.dockets.filter(k => k.StartAt && !k.EndAt), ...D.timesheets.filter(k => k.StartAt && !k.EndAt)];
   const toBill = D.calls.filter(c => ["Completed", "Departed"].includes(c.CallStatus));
-  page(`<div class="kpis">
+  page(`<div class="hero"><img src="assets/rmcpkw-logo.png" alt="RMC Port Kennedy Wharf">
+      <div class="htext"><h2>${esc(BRAND.COMPANY)}</h2><p>${esc(fmtDate(t))} · ${along.length ? along.length + " vessel" + (along.length > 1 ? "s" : "") + " alongside" : "No vessels alongside"}</p></div>
+      <img src="assets/rmc-png-logo.png" alt="RMC PNG Ltd"></div>
+    <div class="kpis">
       <div class="kpi"><b>${along.length}</b><span>Vessels alongside</span></div>
       <div class="kpi"><b>${expected.length}</b><span>Expected in 7 days</span></div>
       <div class="kpi"><b>${wharf.length}</b><span>Cargo lines on the wharf</span></div>

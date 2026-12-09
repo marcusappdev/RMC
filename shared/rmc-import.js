@@ -90,7 +90,10 @@
     const m = v => { const x = n(v); return x > 50 ? x / 1000 : x; };           // 1150 mm -> 1.15 m
     // Weight: a heading that says kg is kilograms; "tonne"/"tons" is tonnes; a bare "weight" / "gross weight"
     // is tonnes when no value is over 100 (a shipping line's manifest), else kilograms.
-    const kgHead = heads.find(h => /weight.*kg|^kg/.test(h)), tHead = heads.find(h => /ton/.test(h));
+    // A total-weight column ("T. Weight (kg)", "Weight total (kg)") wins over a per-piece one.
+    const kgTotHead = heads.find(h => /^(t|total)_weight|weight_total/.test(h) && !/ton/.test(h));
+    const kgHead = kgTotHead || heads.find(h => /weight.*kg|^kg/.test(h)), tHead = heads.find(h => /ton/.test(h));
+    const perUnit = !kgTotHead && kgHead && /unit|each|per/.test(kgHead);
     const bareW = heads.find(h => /weight/.test(h) && h !== kgHead && h !== tHead);
     const bareIsT = bareW && recs.every(r => n(r[bareW]) <= 100);
     let size = "", mode = "", owner = "";
@@ -111,21 +114,23 @@
       const isBox = !!found || !!typeSize || /\b(FCL|MTY|EMPTY)\b/.test(type) || (mode === "box" && !!boxCol);
       const qty = n(pick(r, "qty", "quantity")) || 1;
       const L = m(pick(r, "length", "l")), W = m(pick(r, "width", "w")), H = m(pick(r, "height", "h"));
-      const kg = (kgHead ? n(r[kgHead]) : 0) || (tHead ? n(r[tHead]) * 1000 : 0) || (bareW ? n(r[bareW]) * (bareIsT ? 1000 : 1) : 0);
+      const kg = (kgHead ? n(r[kgHead]) * (perUnit && !isBox ? qty : 1) : 0) || (tHead ? n(r[tHead]) * 1000 : 0) || (bareW ? n(r[bareW]) * (bareIsT ? 1000 : 1) : 0);
       const m3col = n(pick(r, "total_m3", "cubic", "cbm")) || n(r.m3);
       const m3 = m3col || L * W * H * qty;
-      const marks = found ? `${found[1]} ${found[2]}` : pick(r, "marks", "item_no", "sn", "item", "bl_no");
+      const mk = pick(r, "marks", "item_no", "sn", "item", "bl_no");
+      const marks = found ? `${found[1]} ${found[2]}` : (/^\d+$/.test(mk) && desc ? "" : mk);      // a bare line number is not a mark
       const text = desc || (found ? "" : boxCol);
       if (!marks && !text) continue;
-      if (/^TOTAL\b/.test(all.trim()) || /\bTOTAL\b/.test(String(marks).toUpperCase())) continue;
-      const vehicle = /\b(TRUCK|EXCAVATOR|DOZER|GRADER|LOADER|FORKLIFT|TRACTOR|VEHICLE|UTE|LAND ?CRUISER)\b/.test((text + " " + type).toUpperCase());
+      if (/^TOTALS?\b/.test(all.trim()) || /\bTOTALS?\b/.test(String(marks).toUpperCase())) continue;
+      if (!found && Object.values(r).filter(v => v !== "").length <= 1) continue;       // a note under the table
+      const vehicle = /\b(TRUCK|EXCAVATOR|DOZER|GRADER|LOADER|FORKLIFT|TELEHANDLER|ROLLER|TRACTOR|VEHICLE|UTE|LAND ?CRUISER)\b/.test((text + " " + type).toUpperCase());
       out.push({
         Title: String(marks || text).slice(0, 255), Description: found && desc ? desc : text,
         CargoKind: isBox ? "Container" : vehicle ? "Machinery" : "Breakbulk",
         Size: isBox ? ({ "40": "40", "45": "40", "10": "10" }[typeSize || size] || "20") : "",
-        Box: isBox ? (/MTY|EMPTY/.test(type) ? "MTY" : "FCL") : "",
+        Box: isBox ? (/MTY|EMPTY/.test(type + " " + desc.toUpperCase()) ? "MTY" : "FCL") : "",
         Qty: isBox ? 1 : qty, LengthM: L, WidthM: W, HeightM: H, M3: r3(m3), Kg: Math.round(kg), RT: r3(Math.max(m3, kg / 1000)),
-        DG: /^y/i.test(pick(r, "hazardous", "dg")) ? "Yes" : "No",
+        DG: /^y/i.test(pick(r, "hazardous", "cargo_hazardous", "dg")) ? "Yes" : "No",
         ConsigneeName: owner,
         Notes: [pick(r, "supplier") && "Supplier: " + pick(r, "supplier"), pick(r, "comments", "remark"), /^y/i.test(pick(r, "can_the", "top_loaded")) ? "Can be top loaded" : ""].filter(Boolean).join(" | "),
         Source: "Pasted manifest"

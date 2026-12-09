@@ -70,6 +70,9 @@ SharePoint**: only members of the *RMC Wharf Office* group have access to the si
    The **Operational report** buttons record the clerk's VOR as it happens: toolbox meeting, gear
    fitted / removed, first and last lift, lunch, holds, restows, berth shifts and delays (each one
    starts with suggested wording that can be changed).
+   **Receive (delivery docket)** on export cargo records the shipper's delivery docket number, pieces
+   received, who checked and signed it, condition or discrepancies, and an optional photo of the signed
+   docket (saved in the RMC_Documents library, in a folder per call). Short or extra pieces show on the manifest.
    Stopping a machine asks for the engine hours, fuel supplied, breakdown hours and the off-hire and
    lashing checks. Each docket on the **Machinery dockets** tab prints as RMC's Daily Plant & Equipment Docket.
 5. **Operational report** tab: the vessel operational report (VOR) by day, the clerk in charge and the

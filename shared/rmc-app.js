@@ -116,6 +116,27 @@ async function remove(k, ref, label) {
   D[k] = D[k].filter(r => r.ClientRef !== ref);
   await enqueue({ kind: "delete", list: LISTS[k], ref, label: label || `delete ${k}` });
 }
+/* A file for the RMC_Documents library (signed delivery dockets, photos), sent through the queue so it
+   works offline. Photos are shrunk to 1600 px first so they go over a slow connection. */
+async function saveDoc(file, fields, folder, label) {
+  const blob = /^image\//.test(file.type) ? await shrinkImage(file, 1600) : file, ref = newRef();
+  let name = `${ref.slice(0, 8)}-${String(file.name || "photo.jpg").replace(/[^\w.-]+/g, "_")}`;
+  if (blob !== file) name = name.replace(/\.\w+$/, "") + ".jpg";
+  const path = `${String(folder || "General").replace(/[^\w .-]+/g, "_")}/${name}`;
+  await enqueue({ kind: "doc", list: LISTS.docs, ref, label: label || "document " + name, file: { path, blob, type: blob.type || file.type },
+    fields: { Title: fields.Title || name, ...fields, OriginalName: file.name || "", UploadedBy: me(), UploadedAt: nowStamp() } });
+  return path;
+}
+function shrinkImage(file, max) {
+  return new Promise(res => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { URL.revokeObjectURL(url); const k = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement("canvas"); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height); cv.toBlob(b => res(b || file), "image/jpeg", 0.8); };
+    img.onerror = () => { URL.revokeObjectURL(url); res(file); };
+    img.src = url;
+  });
+}
 async function logActivity(action, details, callRef) {
   await enqueue({ kind: "upsert", list: LISTS.activity, ref: newRef(), label: "activity",
     fields: { Title: action, Details: details || "", CallRef: callRef || "", ActivityBy: me(), ActivityAt: nowStamp() } });

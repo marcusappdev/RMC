@@ -182,7 +182,9 @@ const CARGO_FIELDS = [
   ["DG", "Dangerous goods", "yn"], ["Oversize", "Oversize", "yn"],
   ["ConsigneeRef", "Consignee - charged separately (blank = shipowner pays)", "ref:clients"], ["LaydownRef", "Laydown area", "ref:laydowns"],
   ["CargoState", "Where it is", "sel", CHOICES.CARGO_STATES], ["Truck", "Client's truck (rego / driver)"],
-  ["DateIn", "On the wharf from", "date"], ["DateOut", "Off the wharf (loaded / collected)", "date"], ["Notes", "Notes", "note"]];
+  ["DateIn", "On the wharf from", "date"], ["DateOut", "Off the wharf (loaded / collected)", "date"],
+  ["DDNo", "Delivery docket no"], ["ReceivedQty", "Pieces received", "num"], ["ReceivedBy", "Received / DD signed by"], ["ReceivedAt", "Received", "dt"],
+  ["ReceivalNote", "Condition / discrepancies on receival", "note"], ["Notes", "Notes", "note"]];
 function cargoFix(v) {
   const n = RMCBill.num;
   if (!n(v.M3) && n(v.LengthM) && n(v.WidthM) && n(v.HeightM)) v.M3 = Math.round(n(v.LengthM) * n(v.WidthM) * n(v.HeightM) * (n(v.Qty) || 1) * 1000) / 1000;
@@ -208,7 +210,7 @@ function cargoTable(rows, o = {}) {
   return `<table><thead><tr><th>Marks</th><th>Description</th>${o.call !== false ? "<th>Vessel call</th>" : "<th>Dir</th>"}<th>Kind</th><th class="num">Qty</th><th class="num">m3</th><th class="num">t</th><th class="num">RT</th>
     <th>Consignee / charged to</th><th>Laydown</th><th>Where</th><th>On wharf</th><th>Free storage</th></tr></thead><tbody>
     ${rows.map(x => { const s = freeInfo(x); return `<tr class="go" data-cargo="${esc(x.ClientRef)}">
-      <td>${esc(x.Title)}${x._pending ? ' <span class="tag warn">waiting</span>' : ""}${x.MeasureRef ? ' <span class="tag info" title="Measured with the Cargo Measure app">measured</span>' : ""}${RMCBill.yes(x.DG) ? ' <span class="tag bad">DG</span>' : ""}</td>
+      <td>${esc(x.Title)}${x._pending ? ' <span class="tag warn">waiting</span>' : ""}${x.MeasureRef ? ' <span class="tag info" title="Measured with the Cargo Measure app">measured</span>' : ""}${RMCBill.yes(x.DG) ? ' <span class="tag bad">DG</span>' : ""}${receivalTags(x)}</td>
       <td>${esc(x.Description)}</td>${o.call !== false ? `<td>${esc(callName(callOf(x.CallRef)))}</td>` : `<td>${esc(x.Direction)}</td>`}
       <td>${esc(x.CargoKind)}${x.CargoKind === "Container" ? ` ${esc(x.Size || "")} ${esc(x.Box || "")}` : ""}</td><td class="num">${esc(x.Qty ?? "")}</td>
       <td class="num">${x.M3 ? esc(RMCBill.num(x.M3).toFixed(2)) : ""}</td><td class="num">${x.Kg ? (RMCBill.num(x.Kg) / 1000).toFixed(2) : ""}</td>
@@ -224,7 +226,7 @@ async function editCargo(x, c) {
   const row = x || { Direction: c?.Purpose === "Load" ? "Load" : "Discharge", CargoKind: "Container", Size: "20", Box: "FCL", Qty: 1, CargoState: "Expected", LaydownRef: c?.LaydownRef || "" };
   const fields = [...CARGO_FIELDS]; if (!c) fields.unshift(["CallRef", "Vessel call", "ref:calls"]);
   const v = await formDialog(x ? "Cargo line" : "Add cargo line", fields, row, { readOnly: !canOps(),
-    intro: x?.MeasureRef ? `<p class="small muted">Measured with the Cargo Measure app${x.MeasuredAt ? " on " + esc(localStamp(x.MeasuredAt)) : ""}${x.PhotoFile ? ", photo " + esc(x.PhotoFile) : ""}${x.Lat ? `, at <a href="https://maps.google.com/?q=${esc(x.Lat)},${esc(x.Lng)}" target="_blank" rel="noopener">${esc(x.Lat)}, ${esc(x.Lng)}</a>` : ""}.</p>` : "",
+    intro: (x?.DDPhoto ? `<p class="small muted">Signed delivery docket photo: ${esc(x.DDPhoto)} (in the ${esc(LISTS.docs)} library).</p>` : "") + (x?.MeasureRef ? `<p class="small muted">Measured with the Cargo Measure app${x.MeasuredAt ? " on " + esc(localStamp(x.MeasuredAt)) : ""}${x.PhotoFile ? ", photo " + esc(x.PhotoFile) : ""}${x.Lat ? `, at <a href="https://maps.google.com/?q=${esc(x.Lat)},${esc(x.Lng)}" target="_blank" rel="noopener">${esc(x.Lat)}, ${esc(x.Lng)}</a>` : ""}.</p>` : ""),
     onDelete: x && canOps() ? () => remove("cargo", x.ClientRef).then(() => route()) : null });
   if (!v) return;
   if (v.DateIn && (!v.CargoState || v.CargoState === "Expected")) v.CargoState = "On wharf";
@@ -590,6 +592,7 @@ PAGES.tablet = { allowed: canOps, page: () => {
     if (!(await ask(`Record ${vesselOf(c)?.Title} as departed now?${running ? `\n${running} machine(s) / crew are still running - stop them first if they've finished.` : ""}`))) return;
     await save("calls", c.ClientRef, { ATD: nowStamp(), CallStatus: "Departed" }); route();
   };
+  $$("[data-rcv]").forEach(b => b.onclick = () => receiveCargo(byRef("cargo", b.dataset.rcv), c));
   $$("[data-mv]").forEach(b => b.onclick = async () => {
     const [ref, state] = b.dataset.mv.split("|"), x = byRef("cargo", ref), f = { CargoState: state };
     if (state === "On wharf" && !x.DateIn) f.DateIn = today();
@@ -600,7 +603,28 @@ PAGES.tablet = { allowed: canOps, page: () => {
 function cargoButtons(x) {
   const b = (state, label) => `<button class="btn sm" data-mv="${esc(x.ClientRef)}|${state}">${label}</button> `;
   if (x.Direction === "Discharge") return x.DateIn ? b("Collected", "Collected by truck") : b("On wharf", "Discharged to laydown") + b("Collected", "Straight onto truck");
-  return x.DateIn ? b("Loaded", "Loaded on vessel") : b("On wharf", "Received on wharf") + b("Loaded", "Straight to vessel");
+  return x.DateIn ? b("Loaded", "Loaded on vessel") : `<button class="btn sm primary" data-rcv="${esc(x.ClientRef)}">Receive (delivery docket)</button> ` + b("Loaded", "Straight to vessel");
+}
+/* Cargo delivered to the wharf by the shipper: the clerk checks it against the delivery docket (DD),
+   signs it, notes any damage or short pieces, and can photograph the signed DD. */
+const pieces = x => RMCBill.num(x.Qty) || 1;
+const receivalTags = x => (x.DDNo ? ` <span class="tag info" title="Delivery docket">DD ${esc(x.DDNo)}</span>` : "") +
+  (x.ReceivedQty != null && x.ReceivedQty !== "" && RMCBill.num(x.ReceivedQty) !== pieces(x) ? ` <span class="tag bad" title="Pieces received differ from the manifest">${esc(x.ReceivedQty)} of ${pieces(x)} received</span>` : "") +
+  (x.ReceivalNote ? ` <span class="tag warn" title="${esc(x.ReceivalNote)}">receival note</span>` : "");
+async function receiveCargo(x, c) {
+  const v = await formDialog(`Receive ${x.Title}`, [["DDNo", "Delivery docket no", "text", null, { required: true }], ["ReceivedQty", `Pieces received (manifest: ${pieces(x)})`, "num", null, { required: true }],
+    ["Truck", "Truck (rego / driver)"], ["ReceivedBy", "Received / DD signed by", "text", null, { required: true }], ["ReceivedAt", "Received", "dt"],
+    ["LaydownRef", "Laydown area", "ref:laydowns"], ["ReceivalNote", "Condition / discrepancies (damage, short or extra pieces)", "note"]],
+    { ...x, ReceivedQty: x.ReceivedQty ?? pieces(x), ReceivedBy: x.ReceivedBy || me(), ReceivedAt: x.ReceivedAt || nowStamp(), LaydownRef: x.LaydownRef || c?.LaydownRef || "" },
+    { ok: "Received", intro: `<p class="small muted">${esc(x.Description || "")}</p><label>Photo of the signed delivery docket (optional)<input type="file" accept="image/*,application/pdf" capture="environment" id="ddPhoto"></label>` });
+  if (!v) return;
+  const file = $("#ddPhoto")?.files?.[0];
+  const f = { ...v, CargoState: "On wharf", DateIn: x.DateIn || String(v.ReceivedAt || nowStamp()).slice(0, 10) };
+  if (file) f.DDPhoto = await saveDoc(file, { Title: `DD ${v.DDNo} ${x.Title}`, DocType: "Delivery docket", DocDate: f.DateIn, CallRef: x.CallRef,
+    DocDescription: `${x.Title} ${x.Description || ""}`.trim() }, c?.Title || callOf(x.CallRef)?.Title, `DD photo ${v.DDNo}`);
+  await save("cargo", x.ClientRef, f, `${x.Title} received (DD ${v.DDNo})`);
+  if (RMCBill.num(v.ReceivedQty) !== pieces(x)) toast(`${x.Title}: ${v.ReceivedQty} received, the manifest says ${pieces(x)}`);
+  route();
 }
 
 /* =====================================================================

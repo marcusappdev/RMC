@@ -21,6 +21,7 @@ const onWharf = c => c.DateIn && !c.DateOut;
 const cargoArea = c => c.CargoKind === "Container" ? (String(c.Size) === "40" ? 29.7 : String(c.Size) === "10" ? 7.4 : 14.8) * (RMCBill.num(c.Qty) || 1) : RMCBill.footprint(c);
 const freeInfo = c => RMCBill.storageDays(c.DateIn, c.DateOut, today());
 const billToOf = c => c.ConsigneeRef || callOf(c.CallRef)?.OwnerRef;
+const CONT_TYPES = CHOICES.CONT_TYPES;
 
 /* ---------------- Today ---------------- */
 PAGES[""] = { allowed: () => true, page: () => {
@@ -93,7 +94,8 @@ PAGES.call = { allowed: () => true, page: () => {
       ${canOps() && ACTIVE_CALL(c) ? `<a class="btn" href="#/tablet/${esc(c.ClientRef)}">Open on the tablet</a>` : ""}</div>
     <div class="tabs">${tabs.map(([k, l]) => `<a href="#/call/${esc(c.ClientRef)}${k ? "/" + k : ""}" class="${(S.sub || "") === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
   const tab = { "": () => callForm(c, head), manifest: () => manifestTab(c, head), dockets: () => docketsTab(c, head), labour: () => labourTab(c, head),
-    provisions: () => provisionsTab(c, head), charges: () => chargesTab(c, head), vor: () => vorTab(c, head), vorprint: () => vorPrint(c) }[S.sub || ""];
+    provisions: () => provisionsTab(c, head), charges: () => chargesTab(c, head), vor: () => vorTab(c, head), vorprint: () => vorPrint(c),
+    tallyDischarge: () => tallyPrint(c, "Discharge"), tallyLoad: () => tallyPrint(c, "Load") }[S.sub || ""];
   (tab || (() => callForm(c, head)))();
 } };
 
@@ -177,6 +179,7 @@ const CARGO_FIELDS = [
   ["Title", "Marks / container number", "text", null, { required: true }], ["Description", "Description"],
   ["Direction", "Discharge or load", "sel", CHOICES.DIRECTIONS], ["CargoKind", "Kind", "sel", CHOICES.CARGO_KINDS],
   ["Size", "Container size (ft)", "sel", ["", "10", "20", "40"]], ["Box", "Container full / empty", "sel", ["", "FCL", "MTY"]],
+  ["ContType", "Container type", "sel", CONT_TYPES], ["OOG", "Out of gauge (OOG)", "yn"],
   ["Qty", "Pieces", "num"], ["Kg", "Total weight (kg)", "num"],
   ["LengthM", "Length per piece (m)", "num"], ["WidthM", "Width (m)", "num"], ["HeightM", "Height (m)", "num"], ["M3", "Total m3 (blank = L x W x H x pieces)", "num"],
   ["DG", "Dangerous goods", "yn"], ["Oversize", "Oversize", "yn"],
@@ -186,6 +189,7 @@ const CARGO_FIELDS = [
   ["DDNo", "Delivery docket no"], ["ReceivedQty", "Pieces received", "num"], ["ReceivedBy", "Received / DD signed by"], ["ReceivedAt", "Received", "dt"],
   ["ReceivalNote", "Condition / discrepancies on receival", "note"], ["Notes", "Notes", "note"]];
 function cargoFix(v) {
+  if (v.CargoKind && v.CargoKind !== "Container") { v.ContType = ""; v.OOG = v.OOG === "Yes" ? "Yes" : "No"; }
   const n = RMCBill.num;
   if (!n(v.M3) && n(v.LengthM) && n(v.WidthM) && n(v.HeightM)) v.M3 = Math.round(n(v.LengthM) * n(v.WidthM) * n(v.HeightM) * (n(v.Qty) || 1) * 1000) / 1000;
   v.RT = v.CargoKind === "Container" ? null : RMCBill.revenueTonnes(v);
@@ -197,7 +201,8 @@ function manifestTab(c, head) {
   const boxes = rows.filter(x => x.CargoKind === "Container"), bb = rows.filter(x => x.CargoKind !== "Container");
   const rt = bb.reduce((s, x) => s + RMCBill.revenueTonnes(x), 0);
   page(`${head}<div class="card"><div class="bar"><h3>Manifest</h3><span class="grow"></span>
-      ${canOps() ? `<button class="btn" id="impMeasure">Import Cargo Measure CSV</button><button class="btn" id="pasteMan">Paste manifest from Excel</button><button class="btn primary" id="addCargo">Add cargo line</button>` : ""}</div>
+      ${["Discharge", "Load"].filter(d => rows.some(x => tallyDir(x) === d)).map(d => `<a class="btn" href="#/call/${esc(c.ClientRef)}/tally${d}">Stevedore tally (${d.toLowerCase()})</a>`).join("")}
+    ${canOps() ? `<button class="btn" id="impMeasure">Import Cargo Measure CSV</button><button class="btn" id="pasteMan">Paste manifest from Excel</button><button class="btn primary" id="addCargo">Add cargo line</button>` : ""}</div>
     <p class="small muted">${boxes.length} container lines (${boxes.reduce((s, x) => s + (RMCBill.num(x.Qty) || 1), 0)} boxes) · ${bb.length} breakbulk / machinery lines, ${rt.toFixed(3)} revenue tonnes ·
       Cargo with a consignee is charged to that consignee; the rest to ${esc(nameOf("clients", c.OwnerRef) || "the shipowner")}.</p>
     ${rows.length ? cargoTable(rows, { call: false }) : `<div class="empty">No cargo yet. Add lines, paste the client's manifest from Excel, or import the Cargo Measure app's CSV.</div>`}</div>`);
@@ -212,7 +217,7 @@ function cargoTable(rows, o = {}) {
     ${rows.map(x => { const s = freeInfo(x); return `<tr class="go" data-cargo="${esc(x.ClientRef)}">
       <td>${esc(x.Title)}${x._pending ? ' <span class="tag warn">waiting</span>' : ""}${x.MeasureRef ? ' <span class="tag info" title="Measured with the Cargo Measure app">measured</span>' : ""}${RMCBill.yes(x.DG) ? ' <span class="tag bad">DG</span>' : ""}${receivalTags(x)}</td>
       <td>${esc(x.Description)}</td>${o.call !== false ? `<td>${esc(callName(callOf(x.CallRef)))}</td>` : `<td>${esc(x.Direction)}</td>`}
-      <td>${esc(x.CargoKind)}${x.CargoKind === "Container" ? ` ${esc(x.Size || "")} ${esc(x.Box || "")}` : ""}</td><td class="num">${esc(x.Qty ?? "")}</td>
+      <td>${esc(x.CargoKind)}${x.CargoKind === "Container" ? ` ${esc(x.Size || "")} ${esc(x.ContType || "")} ${esc(x.Box || "")}` : ""}${RMCBill.yes(x.OOG) ? ' <span class="tag warn">OOG</span>' : ""}${x.TalliedAt ? ' <span class="tag ok" title="Tallied ' + esc(fmtDT(x.TalliedAt)) + '">tallied</span>' : ""}</td><td class="num">${esc(x.Qty ?? "")}</td>
       <td class="num">${x.M3 ? esc(RMCBill.num(x.M3).toFixed(2)) : ""}</td><td class="num">${x.Kg ? (RMCBill.num(x.Kg) / 1000).toFixed(2) : ""}</td>
       <td class="num">${x.CargoKind === "Container" ? "" : RMCBill.revenueTonnes(x).toFixed(2)}</td>
       <td>${x.ConsigneeRef ? esc(nameOf("clients", x.ConsigneeRef)) : `<span class="muted">${esc(nameOf("clients", callOf(x.CallRef)?.OwnerRef) || "shipowner")}</span>`}</td>
@@ -394,6 +399,40 @@ async function editProvision(p, c) {
   if (!p) { v.CallRef = c.ClientRef; v.EnteredBy = me(); }
   v.Title = v.Kind;
   await save("provisions", p?.ClientRef, v, `${v.Kind} ${v.Qty}`); route();
+}
+
+/* ---------------- Stevedore tally (RMC's Stevedoring Report Form), one per direction ---------------- */
+const tallyDir = x => x.Direction === "Discharge" ? "Discharge" : "Load";          // backloads go on the loading tally
+function tallyPrint(c, dir) {
+  const all = D.cargo.filter(x => x.CallRef === c.ClientRef && tallyDir(x) === dir);
+  const done = all.filter(x => x.TalliedAt || ["Loaded", "Discharged", "Collected"].includes(x.CargoState) || (dir === "Discharge" && x.DateIn));
+  const rows = S.tallyAll ? all : done, boxes = rows.filter(x => x.CargoKind === "Container"), bb = rows.filter(x => x.CargoKind !== "Container");
+  const stamps = rows.map(x => x.TalliedAt).filter(Boolean).sort();
+  const ves = vesselOf(c), n = RMCBill.num, r2 = v => v ? Math.round(v * 100) / 100 : "";
+  const kgTxt = x => n(x.Kg) ? `${(n(x.Kg) / 1000).toFixed(2)} t` : "";
+  const remark = x => [x.Direction === "Backload" ? "Backload unit" : "", x.ConsigneeRef ? nameOf("clients", x.ConsigneeRef) : "", RMCBill.yes(x.DG) ? "DG" : "", x.ReceivalNote || "", !x.TalliedAt && S.tallyAll && !done.includes(x) ? "not tallied" : ""].filter(Boolean).join(" · ");
+  const tick = on => `<span class="tick">${on ? "&#10003;" : ""}</span>`;
+  $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="#/call/${esc(c.ClientRef)}/manifest">Back</a><button class="btn primary" onclick="print()">Print / save as PDF</button>
+      <label class="chk"><input type="checkbox" id="tAll" ${S.tallyAll ? "checked" : ""}> Show every manifest line (${all.length}), not only the ${done.length} tallied</label></div>
+    <div class="inv tally">
+      <div class="ihead"><div><img class="ilogo" src="assets/rmc-png-logo.png" alt=""></div><div class="title">STEVEDORING REPORT FORM</div></div>
+      <div class="iblocks">
+        <div class="kv"><div>Vessel &amp; voyage:</div><div>${esc(String(ves?.Title || "").toUpperCase())}${c.Voyage ? " / " + esc(c.Voyage) : ""}</div><div>Client:</div><div>${esc(String(nameOf("clients", c.OwnerRef)).toUpperCase())}</div></div>
+        <div class="kv"><div>Operation start:</div><div>${esc(fmtDT(stamps[0] || c.ATA))}</div><div>Operation end:</div><div>${esc(fmtDT(stamps[stamps.length - 1] || c.ATD))}</div></div>
+      </div>
+      <div class="ititle">DETAILS OF CARGO &nbsp; ${tick(dir === "Load")} LOADING &nbsp; ${tick(dir === "Discharge")} DISCHARGE</div>
+      <table class="vt"><thead><tr><th>SN</th><th>Container prefixes</th><th>Size</th><th>Type</th><th>Status</th><th>OOG-Y/N</th><th class="num">Weight</th><th>Remarks</th></tr></thead><tbody>
+        ${boxes.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.Title)}</td><td>${esc(x.Size)}</td><td>${esc(x.ContType || "GP")}</td><td>${esc(x.Box === "MTY" ? "MT" : x.Box || "")}</td>
+          <td>${RMCBill.yes(x.OOG) ? "Y" : "N"}</td><td class="num">${esc(kgTxt(x))}</td><td>${esc(remark(x))}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">No containers</td></tr>`}</tbody></table>
+      ${bb.length ? `<table class="vt"><thead><tr><th>SN</th><th>Break bulk details</th><th class="num">Qty</th><th class="num">L</th><th class="num">W</th><th class="num">H</th><th class="num">CBM</th><th class="num">Weight</th><th>Remarks</th></tr></thead><tbody>
+        ${bb.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.Description || x.Title)}${x.Description && x.Title !== x.Description ? ` <span class="small">(${esc(x.Title)})</span>` : ""}</td>
+          <td class="num">${esc(x.ReceivedQty ?? x.Qty ?? "")}</td><td class="num">${esc(r2(n(x.LengthM)))}</td><td class="num">${esc(r2(n(x.WidthM)))}</td><td class="num">${esc(r2(n(x.HeightM)))}</td>
+          <td class="num">${n(x.M3) ? n(x.M3).toFixed(2) : ""}</td><td class="num">${esc(kgTxt(x))}</td><td>${esc(remark(x))}</td></tr>`).join("")}</tbody></table>` : ""}
+      <div class="small" style="margin-top:8px">${boxes.length} container${boxes.length === 1 ? "" : "s"} · ${bb.length} break bulk line${bb.length === 1 ? "" : "s"}, ${bb.reduce((s, x) => s + (n(x.ReceivedQty ?? x.Qty) || 0), 0)} pieces</div>
+      <div class="sig"><div>Prepared by: <b>${esc(String(c.VORClerk || rows.find(x => x.TalliedBy)?.TalliedBy || "").toUpperCase())}</b><br>RMC PNG WHARF CLERK<br>Signature: ____________________</div>
+        <div>Vessel master / client rep: ${esc(c.VORRep || "____________________")}<br><br>Signature: ____________________</div></div>
+    </div>`;
+  $("#tAll").onchange = e => { S.tallyAll = e.target.checked; route(); };
 }
 
 /* =====================================================================
@@ -597,6 +636,7 @@ PAGES.tablet = { allowed: canOps, page: () => {
     const [ref, state] = b.dataset.mv.split("|"), x = byRef("cargo", ref), f = { CargoState: state };
     if (state === "On wharf" && !x.DateIn) f.DateIn = today();
     if ((state === "Loaded" || state === "Collected") && !x.DateOut) f.DateOut = today();
+    if (!x.TalliedAt && (state === "Loaded" || x.Direction === "Discharge")) { f.TalliedAt = nowStamp(); f.TalliedBy = me(); }   // over the ship's side
     await save("cargo", ref, f, `${x.Title} ${state}`); route();
   });
 } };
@@ -619,7 +659,7 @@ async function receiveCargo(x, c) {
     { ok: "Received", intro: `<p class="small muted">${esc(x.Description || "")}</p><label>Photo of the signed delivery docket (optional)<input type="file" accept="image/*,application/pdf" capture="environment" id="ddPhoto"></label>` });
   if (!v) return;
   const file = $("#ddPhoto")?.files?.[0];
-  const f = { ...v, CargoState: "On wharf", DateIn: x.DateIn || String(v.ReceivedAt || nowStamp()).slice(0, 10) };
+  const f = { ...v, CargoState: "On wharf", DateIn: x.DateIn || String(v.ReceivedAt || nowStamp()).slice(0, 10) };   // tallied later, when it is loaded
   if (file) f.DDPhoto = await saveDoc(file, { Title: `DD ${v.DDNo} ${x.Title}`, DocType: "Delivery docket", DocDate: f.DateIn, CallRef: x.CallRef,
     DocDescription: `${x.Title} ${x.Description || ""}`.trim() }, c?.Title || callOf(x.CallRef)?.Title, `DD photo ${v.DDNo}`);
   await save("cargo", x.ClientRef, f, `${x.Title} received (DD ${v.DDNo})`);

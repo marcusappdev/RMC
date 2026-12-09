@@ -94,6 +94,7 @@ const RMC_CHOICES = {
   CARGO_KINDS:    ["Container", "Breakbulk", "Machinery", "Vehicle", "Heavy lift", "Bulk / aggregate"],
   CARGO_STATES:   ["Expected", "On wharf", "Under crane", "Loaded", "Discharged", "Collected"],
   DIRECTIONS:     ["Discharge", "Load", "Backload"],
+  CONT_TYPES:     [["", "-"], ["GP", "GP general purpose"], ["HC", "HC high cube"], ["RF", "RF reefer"], ["TT", "TT tank"], ["ISO", "ISO tank"], ["OT", "OT open top"], ["FR", "FR flat rack"]],
   SHIFT_TYPES:    ["Normal", "After hours", "Saturday", "Saturday night", "Sunday", "Public holiday"],
   OPS_TYPES:      ["Cargo receivals", "Cargo collection", "Vessel loading", "Vessel discharge", "Backload", "Vessel operations", "Yard work", "Other"],
   OPS_STATUSES:   ["Ongoing", "Completed", "Hold"],

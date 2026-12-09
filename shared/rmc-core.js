@@ -259,20 +259,29 @@ const flushSoon = (ms = 1500) => { clearTimeout(FLUSH_T); FLUSH_T = setTimeout(f
 const SENT_HOOKS = [];                          // app listens: (op, savedRow) after each op is sent
 const KNOWN_IDS = new Map();                    // list|ClientRef -> SharePoint id of rows sent from this device
 
+function forgetId(list, ref) { KNOWN_IDS.delete(list + "|" + ref); kvDel("id:" + list + "|" + ref).catch(() => {}); }
 async function sendOp(op) {
   if (op.kind === "doc") return sendDoc(op);
   if (op.kind === "delete") {
     const known = KNOWN_IDS.get(op.list + "|" + op.ref) || (await kvGet("id:" + op.list + "|" + op.ref).catch(() => null));
     const found = known ? { id: known } : await findByRef(op.list, op.ref);
     if (found) { try { await deleteItem(op.list, found.id); } catch (e) { if (e.status !== 404) throw e; } }
+    forgetId(op.list, op.ref);                    // a row added again later with the same ClientRef is a new row
     return null;
   }
   const f = { ...op.fields, ClientRef: op.fields.ClientRef || op.ref };   // a converted row may take a new ClientRef
   // A row this device created moments ago may not show up in SharePoint's search yet, so
   // remember its id: otherwise a quick second change would create a second copy.
   const known = KNOWN_IDS.get(op.list + "|" + op.ref) || (await kvGet("id:" + op.list + "|" + op.ref).catch(() => null));
-  const found = known ? { id: known } : await findByRef(op.list, op.ref);
-  const saved = await saveItem(op.list, found?.id || null, f);
+  let found = known ? { id: known } : await findByRef(op.list, op.ref), saved;
+  try { saved = await saveItem(op.list, found?.id || null, f); }
+  catch (e) {
+    // The remembered row is gone (deleted here or by someone else): look again, else add it as new.
+    if (e.status !== 404 || !found) throw e;
+    forgetId(op.list, op.ref);
+    found = known ? await findByRef(op.list, op.ref) : null;
+    saved = await saveItem(op.list, found?.id || null, f);
+  }
   for (const r of new Set([op.ref, f.ClientRef])) { KNOWN_IDS.set(op.list + "|" + r, saved.id); kvSet("id:" + op.list + "|" + r, saved.id).catch(() => {}); }
   return saved;
 }

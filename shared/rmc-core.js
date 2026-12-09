@@ -27,7 +27,7 @@ const L = n => BRAND.LIST_PREFIX + n;
 const LISTS = {
   staff: L("Staff"), clients: L("Clients"), vessels: L("Vessels"), berths: L("Berths"), laydowns: L("Laydowns"), equipment: L("Equipment"),
   calls: L("Calls"), cargo: L("Cargo"), dockets: L("Dockets"), timesheets: L("Timesheets"), provisions: L("Provisions"),
-  rates: L("Rates"), clientRates: L("ClientRates"), invoices: L("Invoices"), settings: L("Settings"), opsLog: L("OpsLog"), activity: L("Activity"),
+  rates: L("Rates"), clientRates: L("ClientRates"), invoices: L("Invoices"), settings: L("Settings"), opsLog: L("OpsLog"), events: L("CallEvents"), activity: L("Activity"),
   docs: L("Documents")
 };
 const SCOPES = ["Sites.ReadWrite.All", "User.Read"];

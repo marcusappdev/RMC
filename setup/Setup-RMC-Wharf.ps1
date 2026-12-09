@@ -137,11 +137,11 @@ Ensure-AppList "${Prefix}Settings" "Invoice details: bank accounts, signatory, c
     @() @() @("Value") @()
 
 # ---------------------------------------------------------------------
-Pause-Step "STEP 3 of 5 - Create the operations lists (calls, cargo, dockets, timesheets, provisions, ops log, invoices, activity)"
+Pause-Step "STEP 3 of 5 - Create the operations lists (calls, cargo, dockets, timesheets, provisions, ops log, operational report, invoices, activity)"
 
 # Vessel calls: berth application -> allocation -> arrival / departure. Services and Extras are JSON.
 Ensure-AppList "${Prefix}Calls" "Vessel calls - berth applications, berth and laydown allocation, arrival and departure" "Call no" `
-    @("Applicant","ApplicantPhone","Purpose","CallStatus","ETA","ETD","ATA","ATD","LastPort","NextPort","DGOnBoard","ShoreCrane","VesselInvoiceRef") `
+    @("Applicant","ApplicantPhone","Purpose","CallStatus","ETA","ETD","ATA","ATD","LastPort","NextPort","DGOnBoard","ShoreCrane","VesselInvoiceRef","Voyage","VORClerk","VORRep") `
     @("LOA","DischargeTEU","LoadTEU","DischargeBB","LoadBB") @("Services","Extras","Notes") `
     @("VesselRef","OwnerRef","AgentRef","BerthRef","LaydownRef")
 
@@ -171,6 +171,11 @@ Ensure-AppList "${Prefix}OpsLog" "Vessel operations and cargo receivals log (wha
     @("Voyage","OperationType","OpsStatus") @() @("Details") @("LogDate","CallRef","OperatorRef")
 
 # Quotations and invoices (Kind = Quote / Invoice). Lines and the marked source rows are JSON.
+# Vessel operational report: the clerk's timed entries for each call (toolbox, gear fitted, first / last lift,
+# lunch, holds, restows, delays). A delay marked Chargeable = Yes is charged as stevedores on standby.
+Ensure-AppList "${Prefix}CallEvents" "Vessel operational report - timed operations and delays for each vessel call" "Particulars" `
+    @("Kind","EventAt","EndAt","Chargeable","RateCode","InvoiceRef","EnteredBy") @() @("Notes") @("CallRef","BillToRef")
+
 Ensure-AppList "${Prefix}Invoices" "Quotations and tax invoices (RMC Wharf app)" "Number" `
     @("Kind","DocStatus","DocDate","DueDate","Period","Reference","Attention","PONumber","SESNumber","Heading","PreparedBy","IssuedAt","IssuedBy","PaidDate","PaidRef","FromQuote","XeroExported") `
     @("SubTotal","GST","Total") @("Lines","Sources","Notes") @("CallRef","BillToRef")

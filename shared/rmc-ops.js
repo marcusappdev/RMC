@@ -78,12 +78,12 @@ const CALL_FIELDS = [
   ["Purpose", "What for", "sel", CHOICES.CALL_PURPOSES], ["CallStatus", "Status", "sel", CHOICES.CALL_STATUSES],
   ["ETA", "Arrival (expected)", "dt"], ["ETD", "Departure (expected)", "dt"], ["ATA", "Arrived alongside (actual)", "dt"], ["ATD", "Departed (actual)", "dt"],
   ["BerthRef", "Berth allocated", "ref:berths", r => r.Active !== "No"], ["LaydownRef", "Laydown area allocated", "ref:laydowns", r => r.Active !== "No"],
-  ["LOA", "LOA for berthage (m)", "num"], ["LastPort", "Last port"], ["NextPort", "Next port"],
+  ["LOA", "LOA for berthage (m)", "num"], ["Voyage", "Voyage no"], ["LastPort", "Last port"], ["NextPort", "Next port"],
   ["DischargeTEU", "Discharge TEU", "num"], ["LoadTEU", "Load TEU", "num"], ["DischargeBB", "Discharge B/B tons", "num"], ["LoadBB", "Load B/B tons", "num"],
   ["DGOnBoard", "Dangerous goods on board", "yn"], ["ShoreCrane", "Shore crane required", "yn"], ["Notes", "Notes / services required", "note"]];
 const SERVICES = [["water", "Fresh water"], ["bunkers", "Bunker fuel"], ["waste", "Rubbish removal"], ["stevedores", "Stevedores"],
   ["equipment", "Equipment support"], ["mooring", "Mooring gang"], ["security", "Security at berth (charged per day)"]];
-const CALL_TABS = [["", "Berth application"], ["manifest", "Manifest"], ["dockets", "Machinery dockets"], ["labour", "Labour & shifts"], ["provisions", "Water, fuel & waste"], ["charges", "Charges", canMoney]];
+const CALL_TABS = [["", "Berth application"], ["manifest", "Manifest"], ["vor", "Operational report"], ["dockets", "Machinery dockets"], ["labour", "Labour & shifts"], ["provisions", "Water, fuel & waste"], ["charges", "Charges", canMoney]];
 
 PAGES.call = { allowed: () => true, page: () => {
   if (S.param === "new") return callForm(null);
@@ -93,7 +93,7 @@ PAGES.call = { allowed: () => true, page: () => {
       ${canOps() && ACTIVE_CALL(c) ? `<a class="btn" href="#/tablet/${esc(c.ClientRef)}">Open on the tablet</a>` : ""}</div>
     <div class="tabs">${tabs.map(([k, l]) => `<a href="#/call/${esc(c.ClientRef)}${k ? "/" + k : ""}" class="${(S.sub || "") === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
   const tab = { "": () => callForm(c, head), manifest: () => manifestTab(c, head), dockets: () => docketsTab(c, head), labour: () => labourTab(c, head),
-    provisions: () => provisionsTab(c, head), charges: () => chargesTab(c, head) }[S.sub || ""];
+    provisions: () => provisionsTab(c, head), charges: () => chargesTab(c, head), vor: () => vorTab(c, head), vorprint: () => vorPrint(c) }[S.sub || ""];
   (tab || (() => callForm(c, head)))();
 } };
 
@@ -354,6 +354,103 @@ async function editProvision(p, c) {
   await save("provisions", p?.ClientRef, v, `${v.Kind} ${v.Qty}`); route();
 }
 
+/* =====================================================================
+   VESSEL OPERATIONAL REPORT (VOR) - the clerk's timed record of the call,
+   in the layout of RMC's own VOR: pre-start (toolbox) meeting, berth and
+   unberth times, operations by day (gear fitted, first / last lift, lunch,
+   holds, restows), delays D1 / D2 and stevedore delays with their causes,
+   signed by the clerk in charge and the vessel master / client rep.
+   A delay marked "charge it" is billed as stevedores on standby (STV-STANDBY).
+   ===================================================================== */
+const VOR = Object.fromEntries(CHOICES.VOR_KINDS.map(([k, text, timed]) => [k, { text, timed }]));
+const eventsOf = c => D.events.filter(e => e.CallRef === c.ClientRef).sort((a, b) => String(a.EventAt).localeCompare(String(b.EventAt)));
+const vorText = (kind, c) => { const t = VOR[kind]?.text || ""; return /^Load/.test(c?.Purpose || "") ? t.replace("discharge commences", "loading commences").replace("discharge complete", "loading complete") : t; };
+const hhmmOf = s => String(s || "").slice(11, 16).replace(":", "");
+const vorTime = e => !e.EventAt ? "" : !e.EndAt ? `${hhmmOf(e.EventAt)}hrs`
+  : String(e.EndAt).slice(0, 10) === String(e.EventAt).slice(0, 10) ? `${hhmmOf(e.EventAt)}-${hhmmOf(e.EndAt)}hrs` : `${hhmmOf(e.EventAt)}hrs - ${fmtDT(e.EndAt)}`;
+const DAYNAME = d => ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)).getDay()];
+const eventMins = es => es.reduce((m, e) => m + (e.EndAt ? RMCBill.minutesBetween(e.EventAt, e.EndAt) : 0), 0);
+const EVENT_FIELDS = () => [
+  ["Kind", "What", "sel", CHOICES.VOR_KINDS.map(k => k[0]), { required: true }], ["EventAt", "Time (start)", "dt", null, { required: true }],
+  ["Title", "Particulars (as it reads on the report)", "text", null, { required: true, wide: true }],
+  ["EndAt", "Finished (toolbox, lunch, hold, restow, delay)", "dt"],
+  ["Chargeable", "Delay: charge the client for stevedores on standby", "yn"], ["BillToRef", "Charge to (blank = shipowner)", "ref:clients"], ["Notes", "Notes (not printed)", "note"]];
+async function editEvent(e, c, preset = {}) {
+  const row = e || { Kind: "Other", EventAt: nowStamp(), Chargeable: "No", ...preset };
+  if (!e && !row.Title) row.Title = vorText(row.Kind, c);
+  let lastKind = row.Kind;
+  const v = await formDialog(e ? "Operational report entry" : `Add to the operational report${preset.Kind ? ": " + preset.Kind : ""}`, EVENT_FIELDS(), row, {
+    readOnly: !canOps() || !!e?.InvoiceRef,
+    onInput: box => { const k = box.querySelector("[name=Kind]"), t = box.querySelector("[name=Title]");
+      if (k.value !== lastKind) { if (!t.value || t.value === vorText(lastKind, c)) t.value = vorText(k.value, c); lastKind = k.value; } },
+    onDelete: e && !e.InvoiceRef && canOps() ? () => remove("events", e.ClientRef).then(() => route()) : null });
+  if (!v) return;
+  if (v.Kind !== "Delay") v.Chargeable = "No";
+  if (v.EndAt && v.EndAt < v.EventAt) return ask("The finish time is before the start time.", { no: false });
+  if (!e) { v.CallRef = c.ClientRef; v.EnteredBy = me(); }
+  await save("events", e?.ClientRef, v, `VOR ${v.Kind}`); route();
+}
+function vorTab(c, head) {
+  const es = eventsOf(c), delays = es.filter(e => e.Kind === "Delay");
+  const days = [...new Set(es.map(e => String(e.EventAt).slice(0, 10)))];
+  const chMins = eventMins(delays.filter(e => RMCBill.yes(e.Chargeable)));
+  page(`${head}<div class="card"><div class="bar"><h3>Vessel operational report</h3><span class="grow"></span>
+      ${canOps() ? `<button class="btn primary" id="addEv">Add entry</button>` : ""}<a class="btn" href="#/call/${esc(c.ClientRef)}/vorprint">Print VOR</a></div>
+    <p class="small muted">The clerk's record of the call, kept on the load master tablet as it happens or typed in afterwards. Berth and unberth times come from the berth application (arrived / departed).
+      ${delays.length ? `Delays: ${(eventMins(delays) / 60).toFixed(2)} h, of which ${(chMins / 60).toFixed(2)} h charged as stevedores on standby.` : ""}</p>
+    <form id="vorHead" class="grid3">
+      ${fieldHTML(["VORClerk", "Clerk in charge"], c.VORClerk || (canOps() ? me() : ""))}${fieldHTML(["VORRep", "Vessel master / client rep"], c.VORRep)}${fieldHTML(["Voyage", "Voyage no"], c.Voyage)}
+      <label>Berth time<input type="text" value="${esc(fmtDT(c.ATA))}" disabled></label><label>Unberth time<input type="text" value="${esc(fmtDT(c.ATD))}" disabled></label>
+      ${canOps() ? `<label>&nbsp;<button class="btn">Save</button></label>` : ""}</form>
+    ${es.length ? `<table><thead><tr><th>Time</th><th>What</th><th>Particulars</th><th></th></tr></thead><tbody>
+      ${days.map(d => `<tr class="sub"><td colspan="4"><b>${esc(DAYNAME(d))} ${esc(fmtDate(d))}</b></td></tr>
+        ${es.filter(e => String(e.EventAt).startsWith(d)).map(e => `<tr class="go" data-ev="${esc(e.ClientRef)}"><td class="nowrap">${esc(vorTime(e))}</td><td>${esc(e.Kind)}</td><td>${esc(e.Title)}</td>
+          <td>${e._pending ? '<span class="tag warn">waiting</span> ' : ""}${VOR[e.Kind]?.timed && !e.EndAt ? tag("not finished", "warn") : ""}${e.Kind === "Delay" ? (RMCBill.yes(e.Chargeable) ? tag("charged", "bad") : tag("not charged", "")) : ""}${e.InvoiceRef ? ' <span class="tag">invoiced</span>' : ""}</td></tr>`).join("")}`).join("")}
+    </tbody></table>` : `<div class="empty">Nothing recorded yet. The load master adds entries from the tablet (toolbox, gear fitted, first lift, lunch, holds, delays, last lift) or you can add them here.</div>`}</div>`);
+  if (!canOps()) $$("#vorHead input").forEach(el => el.disabled = true);
+  $("#vorHead").onsubmit = async ev => { ev.preventDefault(); if (!canOps()) return;
+    const f = ev.target; await save("calls", c.ClientRef, { VORClerk: f.VORClerk.value.trim(), VORRep: f.VORRep.value.trim(), Voyage: f.Voyage.value.trim() }, "Operational report"); toast("Saved"); route(); };
+  const a = $("#addEv"); if (a) a.onclick = () => editEvent(null, c);
+  $$("[data-ev]").forEach(tr => tr.onclick = () => editEvent(byRef("events", tr.dataset.ev), c));
+}
+function vorPrint(c) {
+  const es = eventsOf(c), ves = vesselOf(c), delays = es.filter(e => e.Kind === "Delay");
+  const tool = es.filter(e => e.Kind === "Toolbox"), moves = es.filter(e => e.Kind === "Berth shift");
+  const ops = es.filter(e => !["Toolbox", "Delay", "Berth shift"].includes(e.Kind));
+  const days = [...new Set(es.map(e => String(e.EventAt).slice(0, 10)))];
+  const dshort = d => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  const dateTxt = days.length ? days.map(dshort).join(", ") + "/" + days[days.length - 1].slice(2, 4) : "";
+  const dl = i => delays[i] ? [vorTime({ EventAt: delays[i].EventAt }), delays[i].EndAt ? (String(delays[i].EndAt).slice(0, 10) === String(delays[i].EventAt).slice(0, 10) ? `${hhmmOf(delays[i].EndAt)}hrs` : fmtDT(delays[i].EndAt)) : ""] : ["", ""];
+  const signed = c.ATD ? fmtDate(c.ATD) : days.length ? fmtDate(days[days.length - 1]) : "";
+  $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="#/call/${esc(c.ClientRef)}/vor">Back</a><button class="btn primary" onclick="print()">Print / save as PDF</button></div>
+    <div class="inv vor">
+      <div class="ihead"><div><img class="ilogo" src="assets/rmcpkw-logo.png" alt=""><h1>${esc(RMC_ISSUER.NAME)}</h1></div><div class="title">VESSEL OPERATIONAL REPORT</div></div>
+      <div class="iblocks">
+        <div class="kv"><div>Client:</div><div>${esc(String(nameOf("clients", c.OwnerRef)).toUpperCase())}</div><div>Vessel / voyage:</div><div>${esc(String(ves?.Title || "").toUpperCase())}${c.Voyage ? " / " + esc(c.Voyage) : ""}</div></div>
+        <div class="kv"><div>Date:</div><div>${esc(dateTxt)}</div><div>Berth:</div><div>${esc(nameOf("berths", c.BerthRef))}</div><div>Call:</div><div>${esc(c.Title)}</div></div>
+      </div>
+      <table class="vt"><thead><tr><th></th><th>D1</th><th>D2</th></tr></thead><tbody>
+        <tr><td><b>Time delay start</b></td><td>${esc(dl(0)[0])}</td><td>${esc(dl(1)[0])}</td></tr><tr><td><b>Time delay end</b></td><td>${esc(dl(0)[1])}</td><td>${esc(dl(1)[1])}</td></tr></tbody></table>
+      <div class="sig"><div><b>Clerk in charge:</b> ${esc(c.VORClerk)}<br>Signature: ____________________<br>Date: ${esc(signed)}</div>
+        <div><b>Vessel master / client rep:</b> ${esc(c.VORRep)}${c.VORRep ? "" : "____________________"}<br>Signature: ____________________<br>Date: ____________________</div></div>
+      <div class="ititle">BERTH INFORMATION</div>
+      <table class="vt"><tbody><tr><td style="width:180px"><b>Berth time</b></td><td>${c.ATA ? `${esc(dshort(c.ATA))} @${esc(hhmmOf(c.ATA))}hrs vessel alongside ${esc(nameOf("berths", c.BerthRef))} and secured.` : ""}</td></tr>
+        <tr><td><b>Unberth time</b></td><td>${c.ATD ? `${esc(dshort(c.ATD))} @${esc(hhmmOf(c.ATD))}hrs vessel departed.` : ""}</td></tr>
+        <tr><td><b>Vessel movement (berth to berth)</b></td><td>${moves.map(e => `${esc(fmtDT(e.EventAt))} ${esc(e.Title)}`).join("<br>")}</td></tr></tbody></table>
+      <div class="ititle">PRE-START MEETING</div>
+      <table class="vt"><thead><tr><th style="width:120px">Date</th><th style="width:110px">Start</th><th style="width:110px">Finish</th><th>Particulars</th></tr></thead><tbody>
+        ${(tool.length ? tool : [{}]).map(e => `<tr><td>${esc(fmtDate(e.EventAt))}</td><td>${e.EventAt ? esc(hhmmOf(e.EventAt)) + "hrs" : ""}</td><td>${e.EndAt ? esc(hhmmOf(e.EndAt)) + "hrs" : ""}</td><td>${esc(e.Title)}</td></tr>`).join("")}</tbody></table>
+      <div class="ititle">OPERATION INFORMATION</div>
+      <table class="vt"><thead><tr><th style="width:170px">Time</th><th>Particulars</th></tr></thead><tbody>
+        ${days.filter(d => ops.some(e => String(e.EventAt).startsWith(d))).map(d => `<tr class="day"><td>**********</td><td><b>${esc(DAYNAME(d))} ${esc(fmtDate(d))}</b></td></tr>
+          ${ops.filter(e => String(e.EventAt).startsWith(d)).map(e => `<tr><td>${esc(vorTime(e))}</td><td>${esc(e.Title)}</td></tr>`).join("")}`).join("") || `<tr><td></td><td></td></tr>`}</tbody></table>
+      <div class="ititle">DELAYS / STANDBY - STEVEDORES</div>
+      <table class="vt"><thead><tr><th style="width:60px">Delay</th><th style="width:170px">Time</th><th>Causes of delay</th><th class="num" style="width:70px">Hours</th></tr></thead><tbody>
+        ${[...delays, ...Array(Math.max(0, 2 - delays.length)).fill(null)].map((e, i) => `<tr><td>${i + 1}</td><td>${e ? esc(fmtDate(e.EventAt).slice(0, 5)) + " " + esc(vorTime(e)) : ""}</td><td>${e ? esc(e.Title) : ""}</td>
+          <td class="num">${e?.EndAt ? (RMCBill.minutesBetween(e.EventAt, e.EndAt) / 60).toFixed(2) : ""}</td></tr>`).join("")}</tbody></table>
+    </div>`;
+}
+
 /* ---------------- Cargo & laydown ---------------- */
 PAGES.cargo = { allowed: () => true, page: () => {
   const f = S.filter && D.laydowns.some(l => l.ClientRef === S.filter) ? S.filter : "";
@@ -396,6 +493,7 @@ PAGES.tablet = { allowed: canOps, page: () => {
   const crew = D.staff.filter(s => s.StaffStatus !== "Left" && s.RateCode);
   const cargo = D.cargo.filter(x => x.CallRef === c.ClientRef && !["Loaded", "Collected"].includes(x.CargoState));
   const timer = s => `<span class="timer" data-since="${esc(s)}"></span>`;
+  const evs = eventsOf(c);
   page(`<div class="bar"><h2>${esc(vesselOf(c)?.Title || "")} · ${esc(c.Title)}</h2>${tag(c.CallStatus)}<span class="grow"></span>
       ${!c.ATA ? `<button class="btn primary" id="tbArr">Vessel alongside now</button>` : ""}${c.ATA && !c.ATD ? `<button class="btn" id="tbDep">Vessel departed now</button>` : ""}
       <a class="btn" href="#/tablet">Other vessel</a><a class="btn" href="#/call/${esc(c.ClientRef)}">Full call</a></div>
@@ -409,6 +507,11 @@ PAGES.tablet = { allowed: canOps, page: () => {
         ${on ? `${timer(on.StartAt)}<button class="btn primary" data-off="${esc(on.ClientRef)}">Clock off</button>` : `<button class="btn primary" data-on="${esc(s.ClientRef)}">Clock on</button>`}</div>`; }).join("") || `<div class="empty">Add crew with their trade under Staff.</div>`}</div></div>
     <div class="card"><div class="bar"><h3>Water, fuel and waste</h3><span class="grow"></span><button class="btn primary" id="tbProv">Record a delivery</button></div>
       ${D.provisions.filter(p => p.CallRef === c.ClientRef).map(p => `<div>${esc(p.Kind)}: <b>${esc(p.Qty)}</b> · ${esc(fmtDT(p.DeliveredAt))}</div>`).join("") || `<div class="muted">Nothing recorded yet.</div>`}</div>
+    <div class="card"><div class="bar"><h3>Operational report</h3><span class="grow"></span><a class="btn" href="#/call/${esc(c.ClientRef)}/vor">Full report</a></div>
+      <div class="vorbtns">${CHOICES.VOR_KINDS.map(([k]) => { const open = evs.find(e => e.Kind === k && VOR[k].timed && !e.EndAt);
+        return open ? `<button class="btn primary" data-evend="${esc(open.ClientRef)}">Finish ${esc(k.toLowerCase())} <span class="timer" data-since="${esc(open.EventAt)}"></span></button>`
+          : `<button class="btn" data-evk="${esc(k)}">${esc(k === "Other" ? "Other note" : k)}${VOR[k].timed ? " start" : ""}</button>`; }).join("")}</div>
+      ${evs.slice(-5).reverse().map(e => `<div class="small">${esc(fmtDate(e.EventAt).slice(0, 5))} ${esc(vorTime(e))} · ${esc(e.Title)}</div>`).join("") || `<div class="muted small">Nothing recorded yet - start with the toolbox meeting.</div>`}</div>
     <div class="card"><h3>Cargo</h3>${cargo.length ? `<table><thead><tr><th>Marks</th><th>Description</th><th>Dir</th><th>Where</th><th></th></tr></thead><tbody>
       ${cargo.map(x => `<tr><td>${esc(x.Title)}</td><td>${esc(x.Description)}</td><td>${esc(x.Direction)}</td><td>${esc(x.CargoState || "Expected")}${x.DateIn ? " since " + esc(fmtDate(x.DateIn)) : ""}</td>
         <td class="nowrap">${cargoButtons(x)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">All cargo for this call is loaded or collected.</div>`}</div>`);
@@ -435,6 +538,10 @@ PAGES.tablet = { allowed: canOps, page: () => {
   $$("[data-off]").forEach(b => b.onclick = async () => { await save("timesheets", b.dataset.off, { EndAt: nowStamp() }, "Clocked off"); route(); });
   $("#tbShift").onclick = () => editTime({ StaffName: "Stevedore gang", StartAt: nowStamp(), Billable: "Yes" }, c).then(() => {});
   $("#tbProv").onclick = () => editProvision(null, c);
+  $$("[data-evk]").forEach(b => b.onclick = () => editEvent(null, c, { Kind: b.dataset.evk }));
+  $$("[data-evend]").forEach(b => b.onclick = async () => { const e = byRef("events", b.dataset.evend);
+    if (e.Kind === "Delay") return editEvent({ ...e, EndAt: nowStamp() }, c);           // check the cause and whether it is charged
+    await save("events", e.ClientRef, { EndAt: nowStamp() }, `${e.Kind} finished`); route(); });
   const arr = $("#tbArr"); if (arr) arr.onclick = async () => { await save("calls", c.ClientRef, { ATA: nowStamp(), CallStatus: "Berthed" }); route(); };
   const dep = $("#tbDep"); if (dep) dep.onclick = async () => {
     const running = docks.filter(k => !k.EndAt).length + ts.filter(t => !t.EndAt).length;

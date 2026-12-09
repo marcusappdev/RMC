@@ -123,3 +123,17 @@ test("next invoice number follows the highest in use", () => {
   assert.equal(B.nextNumber(["RMCPKW0152", "RMCPKW0156", "RMCQ0003"], "RMCPKW", 4), "RMCPKW0157");
   assert.equal(B.nextNumber([], "RMCQ", 4), "RMCQ0001");
 });
+
+test("operational report: only delays marked chargeable are billed, as stevedores on standby", () => {
+  const r = B.callCharges(base({ call: { ...call, VesselInvoiceRef: "x" }, rates: { ...rates, "STV-STANDBY": { Title: "STV-STANDBY", Description: "Standby", Unit: "hour", Basis: "hour", Rate: 150 } }, events: [
+    { ClientRef: "e1", Kind: "Delay", EventAt: "2026-09-19 09:10", EndAt: "2026-09-19 11:43", Chargeable: "Yes", Title: "Crew on standby awaiting the vessel" },
+    { ClientRef: "e2", Kind: "Delay", EventAt: "2026-09-20 08:00", EndAt: "2026-09-20 09:00", Chargeable: "No" },
+    { ClientRef: "e3", Kind: "Hold", EventAt: "2026-09-20 10:00", EndAt: "2026-09-20 11:00", Chargeable: "Yes" },
+    { ClientRef: "e4", Kind: "Delay", EventAt: "2026-09-21 08:00", Chargeable: "Yes" },
+    { ClientRef: "e5", Kind: "Delay", EventAt: "2026-09-21 13:00", EndAt: "2026-09-21 14:00", Chargeable: "Yes", InvoiceRef: "inv1" }] }));
+  const l = r.lines.filter(x => x.source === "delay");
+  assert.equal(l.length, 1);
+  assert.equal(l[0].code, "STV-STANDBY"); assert.equal(l[0].qty, 3);           // 2 h 33 m -> 3 h (30-minute steps)
+  assert.equal(l[0].billTo, "own"); assert.equal(l[0].amount, 450); assert.deepEqual(l[0].refs, ["e1"]);
+  assert.ok(r.warnings.some(w => /no finish time/.test(w)));
+});

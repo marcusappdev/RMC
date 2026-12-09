@@ -16,7 +16,7 @@ const ROLES = RMC_ROLES;
 const S = { role: "", roleSource: "", route: "", param: "", sub: "", missing: [], loadErr: null, filter: "", q: "" };
 let D = { at: "", offlineCopy: false };
 const KINDS = ["staff", "clients", "vessels", "berths", "laydowns", "equipment", "calls", "cargo", "dockets", "timesheets", "provisions",
-  "rates", "clientRates", "invoices", "settings", "opsLog"];
+  "rates", "clientRates", "invoices", "settings", "opsLog", "events"];
 KINDS.forEach(k => D[k] = []);
 const is = (...r) => r.includes(S.role);
 const canOps = () => is("Admin", "Office", "LoadMaster");
@@ -374,7 +374,7 @@ PAGES.settings = { allowed: () => true, page: () => {
 } };
 
 /* Sample data: every sample record's ClientRef starts with "sample-", so it can be taken out again */
-const SAMPLE_KINDS = ["clients", "vessels", "berths", "laydowns", "equipment", "calls", "cargo", "dockets", "timesheets", "provisions", "opsLog"];
+const SAMPLE_KINDS = ["clients", "vessels", "berths", "laydowns", "equipment", "calls", "cargo", "dockets", "timesheets", "provisions", "opsLog", "events"];
 const isSample = r => String(r?.ClientRef || "").startsWith("sample-");
 const sampleCount = () => SAMPLE_KINDS.reduce((n, k) => n + D[k].filter(isSample).length, 0);
 async function loadSampleData() {

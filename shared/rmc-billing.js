@@ -145,7 +145,7 @@
 
   /* =====================================================================
      All the charges for one vessel call.
-     d = { call, vessel, berth, cargo[], dockets[], timesheets[], provisions[],
+     d = { call, vessel, berth, cargo[], dockets[], timesheets[], provisions[], events[] (VOR),
            equipment: {ref: row}, laydowns: {ref: row}, today: "YYYY-MM-DD",
            rates, clients, clientRates }
      Rows already on an invoice (InvoiceRef set) are left out; storage
@@ -247,6 +247,15 @@
       const l = line(ctx, p.BillToRef || owner, code, qty, { source: "provision", cost: p.SupplierCost,
         comment: [p.DocketNo ? "Docket " + p.DocketNo : "", fmtDT(p.DeliveredAt)].filter(Boolean).join(" ") });
       l.refs = [p.ClientRef]; add(l);
+    }
+
+    // --- delays on the vessel operational report marked chargeable: stevedores on standby, per hour
+    for (const e of d.events || []) {
+      if (e.Kind !== "Delay" || !yes(e.Chargeable) || e.InvoiceRef) continue;
+      if (!e.EndAt) { warn.push(`The delay from ${fmtDT(e.EventAt)} has no finish time - finish it to charge the standby`); continue; }
+      const l = line(ctx, e.BillToRef || owner, e.RateCode || "STV-STANDBY", labourHours(minutesBetween(e.EventAt, e.EndAt)),
+        { source: "delay", comment: `Delay ${fmtDT(e.EventAt)} to ${fmtDT(e.EndAt)}${e.Title ? " - " + e.Title : ""}` });
+      l.refs = [e.ClientRef]; add(l);
     }
 
     // --- wharf usage minimum for the vessel's owner

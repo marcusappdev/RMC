@@ -57,13 +57,14 @@ async function start() {
   flushSoon(800);
 }
 
+const LOGOS = `<div class="logos"><img src="assets/rmcpkw-logo.png" alt="RMC Port Kennedy Wharf"><img src="assets/rmc-png-logo.png" alt="RMC PNG Ltd"></div>`;
 function fatal(html, withSignOut) {
-  $("#main").innerHTML = `<div class="card signin"><h1>${esc(BRAND.COMPANY)}</h1><p>${html}</p>
+  $("#main").innerHTML = `<div class="card signin">${LOGOS}<h1>${esc(BRAND.COMPANY)}</h1><p>${html}</p>
     ${withSignOut || !DEMO ? `<button class="btn" id="so">Sign out</button>` : ""}</div>`;
   const b = $("#so"); if (b) b.onclick = signOut;
 }
 function renderSignIn() {
-  $("#main").innerHTML = `<div class="card signin"><h1>${esc(BRAND.COMPANY)}</h1>
+  $("#main").innerHTML = `<div class="card signin">${LOGOS}<h1>${esc(BRAND.COMPANY)}</h1>
     <p class="muted">Wharf operations: berths, manifests, laydown, equipment, stevedoring and invoices</p>
     <p><button class="btn primary" id="si">Sign in with Microsoft</button></p></div>`;
   $("#si").onclick = signIn;
@@ -149,7 +150,7 @@ const NAV = [
   ["staff", "Staff", isAdmin], ["settings", "Settings", () => true]];
 const PAGES = {};      // filled by rmc-ops.js and rmc-money.js: route -> { page, allowed }
 function renderNav() {
-  $("#logo").innerHTML = `${esc(BRAND.SHORT)} WHARF${DEMO ? "<small>demo</small>" : ""}`;
+  $("#logo").innerHTML = `<img src="assets/lighthouse.png" alt=""><span><b>${esc(BRAND.COMPANY)}${DEMO ? "<small>DEMO</small>" : ""}</b><i>Wharf operations</i></span>`;
   const cur = { call: "calls", invoice: "invoices" }[S.route] ?? S.route;
   $("#nav").innerHTML = NAV.filter(n => n[2]()).map(([k, label]) => `<a href="#/${k}" class="${k === cur ? "on" : ""}">${label}</a>`).join("");
   renderWho();

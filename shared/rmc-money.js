@@ -185,7 +185,7 @@ function printInvoice(inv) {
   $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="#/invoice/${esc(inv.ClientRef)}">Back</a><button class="btn primary" onclick="print()">Print / save as PDF</button>
       ${inv.DocStatus === "Draft" && !quote ? '<span class="tag warn">DRAFT - not issued yet</span>' : ""}</div>
     <div class="inv">
-      <div class="ihead"><div><h1>${esc(I.NAME)}</h1><div>Business Reg Number ${esc(I.BUS_REG)}</div><div>${esc(I.SUB)}</div><div>(GST registration / Tax Identification Number (TIN): ${esc(I.TIN)})</div></div>
+      <div class="ihead"><div><img class="ilogo" src="assets/rmcpkw-logo.png" alt=""><h1>${esc(I.NAME)}</h1><div>Business Reg Number ${esc(I.BUS_REG)}</div><div>${esc(I.SUB)}</div><div>(GST registration / Tax Identification Number (TIN): ${esc(I.TIN)})</div></div>
         <div class="title">${quote ? "QUOTATION" : inv.DocStatus === "Draft" ? "DRAFT TAX INVOICE" : "TAX INVOICE"}<div style="font-size:12px;font-weight:400;letter-spacing:0">${quote ? "Valid until " + esc(fmtDate(inv.DueDate)) : "Payment Terms: " + esc(terms)}</div></div></div>
       <div class="iblocks">
         <div class="kv"><div>From:</div><div>${esc(I.NAME)}<br>${I.ADDRESS.map(esc).join("<br>")}<br>Phone: ${esc(I.PHONE)}</div>

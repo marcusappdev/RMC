@@ -71,6 +71,8 @@
     const step = R.LABOUR_ROUND_MIN || 1;
     return Math.max(Math.ceil(Math.max(0, minutes) / step) * step / 60, R.LABOUR_MIN_HOURS);
   }
+  /* Minutes a docket is charged for: start to stop, less repair and breakdown hours */
+  const docketMinutes = k => Math.max(0, minutesBetween(k.StartAt, k.EndAt) - Math.round((num(k.RepairHours) + num(k.BreakdownHours)) * 60));
   /* Day-rate equipment (subcontracted side loader). GUESS: an 8-hour working day,
      charged in half days, at least half a day. */
   const equipmentDays = minutes => Math.max(0.5, Math.ceil(minutes / 240) / 2);
@@ -210,14 +212,15 @@
       if (k.InvoiceRef) continue;
       const eq = d.equipment?.[k.EquipRef], code = k.RateCode || eq?.RateCode;
       if (!code) { warn.push(`Docket ${k.Title || ""}: no pricebook code for ${eq?.Title || "the equipment"}`); continue; }
-      const mins = minutesBetween(k.StartAt, k.EndAt);
+      const mins = docketMinutes(k);
       if (!k.EndAt) { warn.push(`Docket ${k.Title || ""} (${eq?.Title || code}) is still running - stop it to charge it`); continue; }
       const basis = d.rates[code]?.Basis || "hour";
       const isCrane = /^CRANE/.test(code);
       const qty = basis === "day" ? equipmentDays(mins) : basis === "hour" ? equipmentHours(mins, isCrane ? R.CRANE_MIN_HOURS : R.EQUIP_MIN_HOURS) : num(k.Qty) || 1;
       const standby = yes(k.Standby);
+      const down = num(k.RepairHours) + num(k.BreakdownHours);
       const l = line(ctx, k.BillToRef || owner, code, qty, { source: "docket", cost: k.SupplierCost, factor: standby ? R.STANDBY_EQUIP_PCT / 100 : 0,
-        comment: `Docket ${k.Title || ""} ${fmtDT(k.StartAt)} to ${fmtDT(k.EndAt)}${standby ? `, standby ${R.STANDBY_EQUIP_PCT}%` : ""}${k.Activity ? " - " + k.Activity : ""}` });
+        comment: `Docket ${k.Title || ""} ${fmtDT(k.StartAt)} to ${fmtDT(k.EndAt)}${down ? `, less ${down} h repair / breakdown` : ""}${standby ? `, standby ${R.STANDBY_EQUIP_PCT}%` : ""}${k.Activity ? " - " + k.Activity : ""}` });
       if (standby) l.desc += " - standby"; if (eq?.Owner === "Subcontract" && !/subcontract/i.test(l.desc)) l.desc += " (subcontracted)";
       l.refs = [k.ClientRef]; add(l);
     }
@@ -293,6 +296,6 @@
   }
 
   const api = { num, toea, kina, r2, yes, stamp, minutesBetween, fmtDT, revenueTonnes, footprint, equipmentHours, labourHours, equipmentDays,
-    storageDays, rateFor, line, handlingCode, storageCode, callCharges, totals, nextNumber, provisionCode, RULES: R };
+    storageDays, docketMinutes, rateFor, line, handlingCode, storageCode, callCharges, totals, nextNumber, provisionCode, RULES: R };
   if (typeof module !== "undefined") module.exports = api; else root.RMCBill = api;
 })(typeof window !== "undefined" ? window : globalThis);

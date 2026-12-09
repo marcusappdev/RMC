@@ -280,31 +280,71 @@ async function pasteManifest(c) {
 }
 
 /* ---------------- Dockets, labour, provisions on a call ---------------- */
+/* The fields of RMC's Daily Plant & Equipment Docket. Repair and breakdown hours are not charged. */
 const DOCKET_FIELDS = () => [
-  ["EquipRef", "Equipment", "ref:equipment", null, { required: true }], ["Operator", "Operator"],
+  ["EquipRef", "Plant / equipment", "ref:equipment", null, { required: true }], ["Operator", "Operator / driver"],
   ["StartAt", "Start", "dt", null, { required: true }], ["EndAt", "Stop", "dt"], ["Standby", `Standby / delayed (${RULES.STANDBY_EQUIP_PCT}% of the rate)`, "yn"],
-  ["Activity", "What it did"], ["BillToRef", "Charge to (blank = shipowner)", "ref:clients"], ["SupplierCost", "Subcontractor's cost (cost-plus)", "num"], ["Notes", "Notes", "note"]];
+  ["Activity", "What it did"], ["BillToRef", "Customer - charge to (blank = shipowner)", "ref:clients"], ["Project", "Project name / number"],
+  ["EngineStart", "Engine hours (start)", "num"], ["EngineFinish", "Engine hours (finish)", "num"], ["FuelLitres", "Fuel supplied (litres)", "num"],
+  ["RepairHours", "Repair (hours, not charged)", "num"], ["BreakdownHours", "Breakdown (hours, not charged)", "num"],
+  ["PreHireCheck", "Pre-hire check complete", "yn"], ["OffHireCheck", "Off-hire check complete", "yn"], ["LashingCheck", "Load out / in lashing check", "yn"],
+  ["PickUp", "Pick-up from"], ["DeliveryTo", "Delivery to"], ["Location", "Location"],
+  ["CompletedBy", "Completed by"], ["CheckedBy", "Checked by (OIC)"], ["SupplierCost", "Subcontractor's cost (cost-plus)", "num"],
+  ["Notes", "Remarks / comments (attachments, buckets, grabs or similar)", "note"]];
+const engineHours = k => RMCBill.num(k.EngineFinish) > RMCBill.num(k.EngineStart) && RMCBill.num(k.EngineStart) ? Math.round((RMCBill.num(k.EngineFinish) - RMCBill.num(k.EngineStart)) * 10) / 10 : "";
 function docketsTab(c, head) {
   const rows = D.dockets.filter(x => x.CallRef === c.ClientRef).sort((a, b) => String(a.StartAt).localeCompare(String(b.StartAt)));
   page(`${head}<div class="card"><div class="bar"><h3>Machinery dockets</h3><span class="grow"></span>${canOps() ? `<button class="btn primary" id="addDk">Add docket</button>` : ""}</div>
     <p class="small muted">RMC machinery is charged per ${RULES.EQUIP_BLOCK_MIN}-minute increment (minimum ${RULES.EQUIP_MIN_HOURS} hour, cranes ${RULES.CRANE_MIN_HOURS} hours). The load master starts and stops these on the tablet.</p>
-    ${rows.length ? `<table><thead><tr><th>Docket</th><th>Equipment</th><th>Owner</th><th>Start</th><th>Stop</th><th class="num">Charged hours</th><th>Charge to</th><th>Activity</th></tr></thead><tbody>
+    ${rows.length ? `<table><thead><tr><th>Docket</th><th>Equipment</th><th>Owner</th><th>Start</th><th>Stop</th><th class="num">Charged hours</th><th>Charge to</th><th>Activity</th><th></th></tr></thead><tbody>
       ${rows.map(k => { const eq = byRef("equipment", k.EquipRef), m = RMCBill.minutesBetween(k.StartAt, k.EndAt);
         return `<tr class="go" data-dk="${esc(k.ClientRef)}"><td>${esc(k.Title)}${k.InvoiceRef ? ' <span class="tag">invoiced</span>' : ""}</td><td>${esc(eq?.Title)}${RMCBill.yes(k.Standby) ? " " + tag("standby", "warn") : ""}</td><td>${esc(eq?.Owner || "")}</td>
         <td>${esc(fmtDT(k.StartAt))}</td><td>${k.EndAt ? esc(fmtDT(k.EndAt)) : tag("running", "ok")}</td>
-        <td class="num">${k.EndAt ? RMCBill.equipmentHours(m, /^CRANE/.test(k.RateCode || eq?.RateCode) ? RULES.CRANE_MIN_HOURS : RULES.EQUIP_MIN_HOURS) : ""}</td>
-        <td>${esc(nameOf("clients", k.BillToRef || c.OwnerRef))}</td><td>${esc(k.Activity)}</td></tr>`; }).join("")}</tbody></table>` : `<div class="empty">No dockets yet.</div>`}</div>`);
+        <td class="num">${k.EndAt ? RMCBill.equipmentHours(RMCBill.docketMinutes(k), /^CRANE/.test(k.RateCode || eq?.RateCode) ? RULES.CRANE_MIN_HOURS : RULES.EQUIP_MIN_HOURS) : ""}${engineHours(k) !== "" ? `<div class="small muted">meter ${engineHours(k)} h</div>` : ""}</td>
+        <td>${esc(nameOf("clients", k.BillToRef || c.OwnerRef))}</td><td>${esc(k.Activity)}</td><td><a class="btn sm" href="#/docket/${esc(k.ClientRef)}">Print</a></td></tr>`; }).join("")}</tbody></table>` : `<div class="empty">No dockets yet.</div>`}</div>`);
   const add = $("#addDk"); if (add) add.onclick = () => editDocket(null, c);
   $$("[data-dk]").forEach(tr => tr.onclick = () => editDocket(byRef("dockets", tr.dataset.dk), c));
 }
 async function editDocket(k, c) {
-  const v = await formDialog(k ? `Docket ${k.Title}` : "New docket", DOCKET_FIELDS(), k || { StartAt: nowStamp() }, { readOnly: !canOps() || !!k?.InvoiceRef,
+  const v = await formDialog(k ? `Docket ${k.Title}` : "New docket", DOCKET_FIELDS(), k || { StartAt: nowStamp(), CompletedBy: me() }, { readOnly: !canOps() || !!k?.InvoiceRef,
     onDelete: k && !k.InvoiceRef && canOps() ? () => remove("dockets", k.ClientRef).then(() => route()) : null });
   if (!v) return;
   v.RateCode = byRef("equipment", v.EquipRef)?.RateCode || "";
   if (!k) { v.Title = RMCBill.nextNumber(D.dockets.map(x => x.Title), "DK", 5); v.CallRef = c.ClientRef; v.EnteredBy = me(); }
   await save("dockets", k?.ClientRef, v, `Docket ${v.Title || k.Title}`); route();
 }
+/* ---------------- Daily plant & equipment docket (printout) ---------------- */
+PAGES.docket = { allowed: () => true, page: () => {
+  const k = byRef("dockets", S.param); if (!k) { page(`<div class="card empty">That docket isn't here.</div>`); return; }
+  const c = callOf(k.CallRef), eq = byRef("equipment", k.EquipRef) || {}, cust = nameOf("clients", k.BillToRef || c?.OwnerRef);
+  const types = ["Truck", "Excavator", "Telehandler", "Forklift", "Crane"], et = String(eq.EquipType || "");
+  const tick = on => `<span class="tick">${on ? "&#10003;" : ""}</span>`;
+  const isType = t => t === "Truck" ? /truck/i.test(et) : et === t;
+  const m = RMCBill.minutesBetween(k.StartAt, k.EndAt);
+  const rem = [k.Activity, ...String(k.Notes || "").split(/\n/)].filter(x => String(x || "").trim());
+  const row = (a, b) => `<div>${a}</div><div>${b ?? ""}</div>`;
+  $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="#/call/${esc(k.CallRef)}/dockets">Back</a><button class="btn primary" onclick="print()">Print / save as PDF</button></div>
+    <div class="inv docket">
+      <div class="ihead"><div><img class="ilogo" src="assets/rmc-png-logo.png" alt=""></div><div class="title">RMC DAILY PLANT &amp; EQUIPMENT DOCKET<div style="font-size:16px">RMC DOCKET# ${esc(k.Title)}</div></div></div>
+      <div class="iblocks">
+        <div class="kv">${row("Customer", esc(cust))}${row("Plant / equipment ID", esc(eq.Title))}${row("Operator / driver", esc(k.Operator))}
+          ${row("Project name / number", esc(k.Project || (c ? `${vesselOf(c)?.Title || ""} ${c.Title}` : "")))}${row("Date", esc(fmtDate(k.StartAt)))}
+          ${row("Start / stop", `${esc(fmtDT(k.StartAt))} - ${esc(fmtDT(k.EndAt))}`)}${row("Fuel supplied (ltrs)", esc(k.FuelLitres))}${row("Repair (hours)", esc(k.RepairHours))}${row("Break down (hours)", esc(k.BreakdownHours))}</div>
+        <div><div class="kv">${row("Engine hours (start)", esc(k.EngineStart))}${row("Engine hours (finish)", esc(k.EngineFinish))}${row("Total hours", engineHours(k))}</div>
+          <div class="ititle" style="margin-top:10px">PLANT / EQUIPMENT TYPE &amp; CHECKS</div>
+          <div class="checks">${types.map(t => `<div>${tick(isType(t))} ${t}</div>`).join("")}<div>${tick(!types.some(isType))} Other${!types.some(isType) && et ? " (" + esc(et) + ")" : ""}</div>
+            <div>${tick(RMCBill.yes(k.PreHireCheck))} Pre hire check complete</div><div>${tick(RMCBill.yes(k.OffHireCheck))} Off hire check complete</div><div>${tick(RMCBill.yes(k.LashingCheck))} Load out / in lashing check</div></div></div>
+      </div>
+      <div class="ititle">REMARKS / COMMENTS (attachments, buckets, grabs or similar)</div>
+      <table class="vt"><tbody>${[0, 1, 2, 3, 4, 5].map(i => `<tr><td style="width:30px">${i + 1}</td><td>${esc(rem[i] || "")}</td></tr>`).join("")}</tbody></table>
+      <table class="vt"><thead><tr><th>Pick-up</th><th>Delivery to</th><th>Total time recorded (hrs)</th><th>Location</th></tr></thead>
+        <tbody><tr><td>${esc(k.PickUp)}</td><td>${esc(k.DeliveryTo)}</td><td>${k.EndAt ? (m / 60).toFixed(2) : ""}</td><td>${esc(k.Location || nameOf("berths", c?.BerthRef))}</td></tr></tbody></table>
+      <table class="vt sigt"><thead><tr><th></th><th>Name</th><th>Signature</th><th>Date</th></tr></thead><tbody>
+        <tr><td><b>Completed by</b></td><td>${esc(k.CompletedBy || k.EnteredBy)}</td><td></td><td>${esc(fmtDate(k.EndAt || k.StartAt))}</td></tr>
+        <tr><td><b>Checked by (OIC)</b></td><td>${esc(k.CheckedBy)}</td><td></td><td></td></tr></tbody></table>
+      <div class="small" style="text-align:center;margin-top:14px">RMC PNG LTD · Terms and conditions of hire as printed on RMC's docket</div>
+    </div>`;
+} };
 const TS_FIELDS = () => [
   ["StaffName", "Name", "sel", () => [["", "—"], ...D.staff.filter(s => s.StaffStatus !== "Left").map(s => [s.Title, s.Title]), ["Stevedore gang", "Stevedore gang (shift)"]], { required: true }],
   ["RateCode", "Trade or shift (pricebook)", "code", r => /^(LAB|STV)-/.test(r.Title), { required: true }],
@@ -521,7 +561,7 @@ PAGES.tablet = { allowed: canOps, page: () => {
   const startDk = async (eref, standby) => {
     const e = byRef("equipment", eref);
     await save("dockets", null, { Title: RMCBill.nextNumber(D.dockets.map(x => x.Title), "DK", 5), CallRef: c.ClientRef, EquipRef: eref, RateCode: e?.RateCode || "",
-      StartAt: nowStamp(), Standby: standby ? "Yes" : "No", EnteredBy: me() }, `${e?.Title} started`);
+      StartAt: nowStamp(), Standby: standby ? "Yes" : "No", EnteredBy: me(), CompletedBy: me() }, `${e?.Title} started`);
     if (c.CallStatus === "Berthed") await save("calls", c.ClientRef, { CallStatus: "Working" });
     route();
   };
@@ -529,7 +569,9 @@ PAGES.tablet = { allowed: canOps, page: () => {
   $$("[data-standby]").forEach(b => b.onclick = () => startDk(b.dataset.standby, true));
   $$("[data-stop]").forEach(b => b.onclick = async () => {
     const k = byRef("dockets", b.dataset.stop);
-    const v = await formDialog("Stop " + (byRef("equipment", k.EquipRef)?.Title || ""), [["EndAt", "Stopped", "dt"], ["Operator", "Operator"], ["Activity", "What it did"], ["BillToRef", "Charge to (blank = shipowner)", "ref:clients"]],
+    const v = await formDialog("Stop " + (byRef("equipment", k.EquipRef)?.Title || ""), [["EndAt", "Stopped", "dt"], ["Operator", "Operator / driver"], ["Activity", "What it did"], ["BillToRef", "Charge to (blank = shipowner)", "ref:clients"],
+      ["EngineStart", "Engine hours (start)", "num"], ["EngineFinish", "Engine hours (finish)", "num"], ["FuelLitres", "Fuel supplied (litres)", "num"],
+      ["BreakdownHours", "Breakdown / repair (hours, not charged)", "num"], ["OffHireCheck", "Off-hire check complete", "yn"], ["LashingCheck", "Lashing check", "yn"]],
       { ...k, EndAt: nowStamp() }, { ok: "Stop" });
     if (!v) return; await save("dockets", k.ClientRef, v, "Docket stopped"); route();
   });

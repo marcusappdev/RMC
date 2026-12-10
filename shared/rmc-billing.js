@@ -157,7 +157,7 @@
 
   /* =====================================================================
      All the charges for one vessel call.
-     d = { call, vessel, berth, cargo[], dockets[], timesheets[], provisions[], events[] (VOR),
+     d = { call, vessel, berth, cargo[], dockets[], timesheets[], provisions[], events[] (VOR), moves[] (QR scans),
            equipment: {ref: row}, laydowns: {ref: row}, today: "YYYY-MM-DD",
            rates, clients, clientRates }
      Rows already on an invoice (InvoiceRef set) are left out; storage
@@ -261,6 +261,15 @@
       const l = line(ctx, p.BillToRef || owner, code, qty, { source: "provision", cost: p.SupplierCost,
         comment: [p.DocketNo ? "Docket " + p.DocketNo : "", fmtDT(p.DeliveredAt)].filter(Boolean).join(" ") });
       l.refs = [p.ClientRef]; add(l);
+    }
+
+    // --- cargo movements scanned by QR and marked chargeable (e.g. shifting a unit within the yard), one each
+    for (const m of d.moves || []) {
+      if (m.InvoiceRef || !yes(m.Chargeable) || !m.RateCode) continue;
+      const cg = (d.cargo || []).find(x => x.ClientRef === m.CargoRef);
+      const l = line(ctx, m.BillToRef || cg?.ConsigneeRef || owner, m.RateCode, num(m.Qty) || 1,
+        { source: "move", comment: `${m.Move || "Move"} ${cg?.Title || ""} ${fmtDT(m.MovedAt)}`.replace(/\s+/g, " ").trim() });
+      l.refs = [m.ClientRef]; add(l);
     }
 
     // --- delays on the vessel operational report marked chargeable: stevedores on standby, per hour

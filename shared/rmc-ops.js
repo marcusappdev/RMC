@@ -80,7 +80,7 @@ PAGES.calls = { allowed: () => true, page: () => {
 
 const CALL_FIELDS = [
   ["VesselRef", "Vessel", "ref:vessels", null, { required: true }], ["OwnerRef", "Bill vessel charges to (shipowner / charterer)", "ref:clients", null, { required: true }],
-  ["CargoBillTo", "Cargo charges (handling, storage) go to", "sel", ["Shipowner", "Consignees"]],
+  ["CargoBillTo", "Cargo charges (handling, storage) go to - Consignees = each line's shipper / consignee, e.g. 3rd-party cargo on an RMC charter", "sel", ["Shipowner", "Consignees"]],
   ["AgentRef", "Agency / applicant company", "ref:clients"], ["Applicant", "Authorised person"], ["ApplicantPhone", "Phone (day)"], ["ApplicantPhoneAH", "Phone (after hours)"],
   ["Purpose", "What for", "sel", CHOICES.CALL_PURPOSES], ["CallStatus", "Status", "sel", CHOICES.CALL_STATUSES],
   ["ETA", "Arrival (expected)", "dt"], ["ETD", "Departure (expected)", "dt"], ["ATA", "Arrived alongside (actual)", "dt"], ["ATD", "Departed (actual)", "dt"],
@@ -233,7 +233,7 @@ const CARGO_FIELDS = [
   ["Qty", "Pieces", "num"], ["Kg", "Total weight (kg)", "num"],
   ["LengthM", "Length per piece (m)", "num"], ["WidthM", "Width (m)", "num"], ["HeightM", "Height (m)", "num"], ["M3", "Total m3 (blank = L x W x H x pieces)", "num"],
   ["DG", "Dangerous goods", "yn"], ["Oversize", "Oversize", "yn"],
-  ["ConsigneeRef", "Consignee (charged only on calls set to bill consignees)", "ref:clients"], ["LaydownRef", "Laydown area", "ref:laydowns"],
+  ["ConsigneeRef", "Consignee / shipper (charged only on calls set to bill consignees)", "ref:clients"], ["LaydownRef", "Laydown area", "ref:laydowns"],
   ["CargoState", "Where it is", "sel", CHOICES.CARGO_STATES], ["Truck", "Client's truck (rego / driver)"],
   ["DateIn", "On the wharf from", "date"], ["DateOut", "Off the wharf (loaded / collected)", "date"],
   ["DDNo", "Delivery docket no"], ["ReceivedQty", "Pieces received", "num"], ["ReceivedBy", "Received / DD signed by"], ["ReceivedAt", "Received", "dt"],

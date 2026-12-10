@@ -42,7 +42,7 @@ PAGES[""] = { allowed: () => true, page: () => {
       <div class="kpi"><b>${wharf.length}</b><span>Cargo lines on the wharf</span></div>
       <div class="kpi"><b>${late.filter(x => x.s.chargeable > 0).length}</b><span>Past free storage</span></div>
       <div class="kpi"><b>${running.length}</b><span>Machinery / crew running</span></div>
-      ${canMoney() ? `<div class="kpi"><b>${toBill.length}</b><span>Calls to invoice</span></div>` : ""}</div>
+      ${canMoney() ? `<a class="kpi go" href="#/invoices" title="See what isn't invoiced yet"><b>${toBill.length}</b><span>Calls to invoice</span></a>` : ""}</div>
     <div class="card"><div class="bar"><h3>Vessels alongside and expected</h3><span class="grow"></span><button class="btn" id="briefAm">Morning brief</button><button class="btn" id="briefPm">Wharf ops today</button>${canOps() ? `<a class="btn primary" href="#/call/new">New berth application</a>` : ""}</div>
       ${callTable([...along, ...expected])}</div>
     <div class="card"><h3>Cargo at or past its ${RULES.FREE_STORAGE_DAYS} free days</h3>

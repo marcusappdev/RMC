@@ -77,6 +77,44 @@ function invoiceTotals(inv) {
   return { ...inv, Lines: JSON.stringify(lines), SubTotal: t.subtotal, GST: t.gst, Total: t.total };
 }
 
+/* ---------------- Not yet invoiced: what each client still owes the wharf, by call ----------------
+   Every call that has started and isn't cancelled or invoiced, with the charges still to invoice
+   per client, how long since the vessel sailed, and any POA lines. */
+function notInvoiced() {
+  const out = [];
+  for (const c of D.calls.filter(c => !["Cancelled", "Invoiced"].includes(c.CallStatus))) {
+    if (!c.ATA && !["Working", "Completed", "Departed"].includes(c.CallStatus)) continue;
+    const r = chargesFor(c);
+    for (const [ref, g] of Object.entries(r.byBillTo)) {
+      if (!g.lines.length) continue;
+      const since = String(c.ATD || c.ATA || "").slice(0, 10);
+      out.push({ c, ref, sub: g.subtotal, total: g.total, poa: g.lines.filter(l => l.poa).length, lines: g.lines.length, since,
+        days: since ? RMCBill.storageDays(since, today(), today()).days - 1 : 0, sailed: !!c.ATD,
+        storageOnly: g.lines.every(l => l.source === "storage") });
+    }
+  }
+  return out.sort((a, b) => (b.sailed - a.sailed) || (b.days - a.days));
+}
+function notInvoicedCard() {
+  const rows = notInvoiced(), drafts = D.invoices.filter(i => i.DocStatus === "Draft" && i.Kind === "Invoice");
+  const re = new RegExp("^" + RMC_ISSUER.INV_PREFIX + "\\d+$", "i");
+  const issued = D.invoices.filter(i => i.Kind === "Invoice" && re.test(i.Title || "")).sort((a, b) => String(b.Title).localeCompare(String(a.Title), undefined, { numeric: true }));
+  const last = issued[0]?.Title || setting("LAST_INVOICE_NO") || "";
+  const next = RMCBill.nextNumber([...D.invoices.map(i => i.Title), setting("LAST_INVOICE_NO")], RMC_ISSUER.INV_PREFIX, RMC_ISSUER.INV_DIGITS);
+  const byClient = {}; rows.forEach(r => { byClient[r.ref] = (byClient[r.ref] || 0) + RMCBill.num(r.sub); });
+  return `<div class="card" id="toInvoice"><div class="bar"><h3>Not yet invoiced</h3><span class="grow"></span>
+      <span class="small">Last invoice issued: <b>${esc(last || "none")}</b> · next: <b>${esc(next)}</b>${drafts.length ? ` · <a href="#/invoices" data-f="Draft">${drafts.length} draft${drafts.length === 1 ? "" : "s"} not issued</a>` : ""}</span></div>
+    ${rows.length ? `<p class="small muted">Charges worked out so far that aren't on an invoice yet (ex GST). Vessels that have sailed come first, oldest first. Storage keeps growing for cargo still on the wharf.</p>
+      <table><thead><tr><th>Client</th><th>Vessel call</th><th>Status</th><th>Since</th><th class="num">Days</th><th class="num">Lines</th><th class="num">Amount (ex GST)</th><th></th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="go" data-href="#/call/${esc(r.c.ClientRef)}/charges"><td>${esc(nameOf("clients", r.ref) || "No client chosen")} ${r.ref === r.c.OwnerRef ? tag("shipowner", "info") : ""}</td>
+        <td>${esc(callName(r.c))}</td><td>${tag(r.c.CallStatus)}</td><td>${esc(r.sailed ? "sailed " : "arrived ")}${esc(fmtDate(r.since))}</td>
+        <td class="num">${r.sailed ? tag(String(r.days), r.days > 7 ? "bad" : r.days > 2 ? "warn" : "ok") : ""}</td><td class="num">${r.lines}</td><td class="num">${money(r.sub)}</td>
+        <td>${r.poa ? tag(r.poa + " POA", "warn") : ""}${r.storageOnly ? tag("storage only", "") : ""}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td colspan="6"><b>By client:</b> ${Object.entries(byClient).sort((a, b) => b[1] - a[1]).map(([ref, v]) => `${esc(nameOf("clients", ref) || "?")} ${money(v)}`).join(" · ")}</td>
+        <td class="num"><b>${money(rows.reduce((s, r) => s + RMCBill.num(r.sub), 0))}</b></td><td></td></tr></tfoot></table>`
+      : `<div class="empty">Everything worked so far is invoiced.</div>`}</div>`;
+}
+
 /* ---------------- Quotes & invoices ---------------- */
 const INV_TAG = { Draft: "warn", Issued: "info", Paid: "ok", Cancelled: "bad", Sent: "info", Accepted: "ok", Declined: "bad" };
 function invTable(rows) {
@@ -93,8 +131,9 @@ PAGES.invoices = { allowed: canMoney, page: () => {
       <button class="btn" id="xero" ${toXero.length ? "" : "disabled"}>Xero export (${toXero.length})</button><button class="btn primary" id="newQuote">New quotation</button><button class="btn" id="newInv">New invoice (typed)</button></div>
     <div class="chips" style="margin-bottom:12px">${["", "Invoice", "Quote", "Draft", "Issued", "Paid"].map(s => `<span class="chip ${s === f ? "on" : ""}" data-f="${s}">${s || "All"}</span>`).join("")}</div>
     <p class="small muted">Invoices for vessel work are made on each call's <b>Charges</b> tab. Use "New invoice (typed)" for lease rental and other work with no vessel call.</p>
-    ${invTable(rows)}</div>`);
-  $$("[data-f]").forEach(c => c.onclick = () => { S.filter = c.dataset.f; route(); });
+    ${invTable(rows)}</div>
+    ${notInvoicedCard()}`);
+  $$("[data-f]").forEach(c => c.onclick = e => { e.preventDefault(); S.filter = c.dataset.f; route(); });
   wireHref();
   $("#newQuote").onclick = () => newDoc("Quote");
   $("#newInv").onclick = () => newDoc("Invoice");

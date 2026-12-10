@@ -208,3 +208,4 @@ body.tablet main{max-width:1100px}
 .inv.docket .sigt td{height:34px}
 .nowrap{white-space:nowrap}
 #askB{white-space:pre-line}
+a.kpi{display:block;text-decoration:none;color:inherit}

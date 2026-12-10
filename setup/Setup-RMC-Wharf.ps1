@@ -172,7 +172,7 @@ Ensure-AppList "${Prefix}Provisions" "Fresh water, bunker fuel and waste for eac
 
 # The vessel operations & cargo receivals log of the wharf operations report
 Ensure-AppList "${Prefix}OpsLog" "Vessel operations and cargo receivals log (wharf operations report)" "Vessel / client" `
-    @("Voyage","OperationType","OpsStatus") @() @("Details") @("LogDate","CallRef","OperatorRef")
+    @("Voyage","OperationType","OpsStatus") @("CompletionPct") @("Details") @("LogDate","CallRef","OperatorRef")
 
 # Quotations and invoices (Kind = Quote / Invoice). Lines and the marked source rows are JSON.
 # Vessel operational report: the clerk's timed entries for each call (toolbox, gear fitted, first / last lift,

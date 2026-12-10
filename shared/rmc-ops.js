@@ -1040,7 +1040,8 @@ async function receiveCargo(x, c) {
    ===================================================================== */
 const OPS_FIELDS = [["LogDate", "Date", "date", null, { required: true }], ["Title", "Vessel name / client", "text", null, { required: true }],
   ["CallRef", "Vessel call (optional)", "ref:calls"], ["Voyage", "Voyage / ref"], ["OperatorRef", "Operator (client)", "ref:clients"],
-  ["OperationType", "Operation type", "sel", CHOICES.OPS_TYPES], ["OpsStatus", "Status", "sel", CHOICES.OPS_STATUSES], ["Details", "Cargo details / descriptions", "note"]];
+  ["OperationType", "Operation type", "sel", CHOICES.OPS_TYPES], ["OpsStatus", "Status", "sel", CHOICES.OPS_STATUSES],
+  ["CompletionPct", "Completion so far (%) - your estimate of all wharf work done to date", "num"], ["Details", "Cargo details / descriptions", "note"]];
 PAGES.report = { allowed: () => true, page: () => {
   const to = S.repTo || today(), from = S.repFrom || addDays(to, -13);
   const inP = d => { const x = String(d || "").slice(0, 10); return x >= from && x <= to; };
@@ -1053,6 +1054,9 @@ PAGES.report = { allowed: () => true, page: () => {
   const dks = D.dockets.filter(k => inP(k.StartAt) && k.EndAt).sort((a, b) => String(a.StartAt).localeCompare(String(b.StartAt)));
   const eqs = D.equipment.filter(e => e.Active !== "No").sort((a, b) => String(a.Title).localeCompare(String(b.Title)));
   const useHrs = k => engineHours(k) !== "" ? engineHours(k) : RMCBill.minutesBetween(k.StartAt, k.EndAt) / 60;
+  /* Max completion rate: the Ops Manager's own estimate of overall progress (cargo receivals, collections and
+     vessel loading), typed in each day - not worked out from hours. The day shows the highest entered that day. */
+  const pctOf = d => { const v = logs.filter(l => l.LogDate === d && l.CompletionPct !== null && l.CompletionPct !== undefined && l.CompletionPct !== "").map(l => RMCBill.num(l.CompletionPct)); return v.length ? Math.max(...v) : null; };
   const dkTask = k => [k.Activity, k.CallRef ? callName(callOf(k.CallRef)) : "", !k.CallRef && k.BillToRef ? nameOf("clients", k.BillToRef) : ""].filter(Boolean).join(" · ") || "Yard";
   page(`<div class="oprep"><div class="rephead print-only"><img src="assets/rmcpkw-logo.png" alt=""><div><h1>RMCPK WHARF OPERATIONS REPORT &amp; POB TRACKER</h1>
       <div>Period ${esc(fmtDate(from))} - ${esc(fmtDate(to))} · printed ${esc(fmtDT(nowStamp()))} by ${esc(me())}</div></div></div>
@@ -1066,12 +1070,13 @@ PAGES.report = { allowed: () => true, page: () => {
           return `<tr><td>${esc(n)}</td><td class="num">${h.toFixed(2)}</td><td class="nowrap">${esc(fmtDT(from))} - ${esc(fmtDT(to))}</td><td class="num">${(h / CHOICES.HOURS_PER_DAY).toFixed(1)}</td><td class="num">${b.toFixed(2)}</td>
             <td>${tag(st, { Verified: "ok", "Part verified": "warn", Pending: "" }[st])}${st !== "Verified" && canMoney() ? ` <button class="btn sm noprint" data-verify="${esc(n)}">Verify</button>` : ""}</td></tr>`; }).join("")}
         <tr class="sub"><td>Grand total logged</td><td class="num">${ts.reduce((s, t) => s + hrs(t), 0).toFixed(2)}</td><td></td><td></td><td></td><td></td></tr></tbody></table>` : `<div class="empty">No time recorded in this period.</div>`}</div>
-    <div class="card"><h3>Operational summary</h3>${days.length ? `<table><thead><tr><th>Date</th><th class="num">Personnel on board</th><th class="num">Tasks logged</th><th>Vessel / status highlight</th></tr></thead><tbody>
+    <div class="card"><h3>Operational summary</h3>${days.length ? `<table><thead><tr><th>Date</th><th class="num">Personnel on board</th><th class="num">Tasks logged</th><th class="num">Max completion rate</th><th>Vessel / status highlight</th></tr></thead><tbody>
       ${days.map(d => `<tr><td>${esc(fmtDate(d))}</td><td class="num">${new Set(ts.filter(t => String(t.StartAt).startsWith(d)).map(t => t.StaffName)).size}</td>
-        <td class="num">${logs.filter(l => l.LogDate === d).length}</td><td>${esc([...new Set(logs.filter(l => l.LogDate === d).map(l => l.Title))].join(", "))}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Nothing in this period.</div>`}</div>
-    <div class="card"><h3>Vessel operations &amp; cargo receivals log</h3>${logs.length ? `<table><thead><tr><th>Date</th><th>Vessel name / client</th><th>Voyage / ref</th><th>Operator</th><th>Operation type</th><th>Cargo details</th><th>Status</th></tr></thead><tbody>
+        <td class="num">${logs.filter(l => l.LogDate === d).length}</td>
+        <td class="num nowrap">${pctOf(d) === null ? "" : pctOf(d) + "%"}${canOps() ? ` <button class="btn sm noprint" data-pct="${d}">${pctOf(d) === null ? "Set" : "Change"}</button>` : ""}</td><td>${esc([...new Set(logs.filter(l => l.LogDate === d).map(l => l.Title))].join(", "))}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Nothing in this period.</div>`}</div>
+    <div class="card"><h3>Vessel operations &amp; cargo receivals log</h3>${logs.length ? `<table><thead><tr><th>Date</th><th>Vessel name / client</th><th>Voyage / ref</th><th>Operator</th><th>Operation type</th><th>Cargo details</th><th class="num">Completion</th><th>Status</th></tr></thead><tbody>
       ${logs.map(l => `<tr class="go" data-log="${esc(l.ClientRef)}"><td>${esc(fmtDate(l.LogDate))}</td><td>${esc(l.Title)}</td><td>${esc(l.Voyage || callOf(l.CallRef)?.Title || "")}</td><td>${esc(nameOf("clients", l.OperatorRef))}</td>
-        <td>${esc(l.OperationType)}</td><td>${esc(l.Details)}</td><td>${tag(l.OpsStatus || "Ongoing", { Completed: "ok", Hold: "bad", Ongoing: "info" }[l.OpsStatus] || "info")}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No log entries in this period.</div>`}</div>
+        <td>${esc(l.OperationType)}</td><td>${esc(l.Details)}</td><td class="num">${l.CompletionPct === null || l.CompletionPct === undefined || l.CompletionPct === "" ? "" : esc(l.CompletionPct) + "%"}</td><td>${tag(l.OpsStatus || "Ongoing", { Completed: "ok", Hold: "bad", Ongoing: "info" }[l.OpsStatus] || "info")}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No log entries in this period.</div>`}</div>
     <div class="card"><h3>Daily wharf personnel on board (POB) &amp; shift log</h3>${ts.length ? `<table><thead><tr><th>Date</th><th>Staff name</th><th>Assigned vessel / task</th><th>Start</th><th>End</th><th class="num">Total hours</th></tr></thead><tbody>
       ${ts.map(t => `<tr><td>${esc(fmtDate(t.StartAt))}</td><td>${esc(t.StaffName)}</td><td>${esc(task(t))}</td><td>${esc(String(t.StartAt).slice(11, 16))}</td><td>${esc(String(t.EndAt).slice(11, 16))}</td><td class="num">${hrs(t).toFixed(2)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No shifts in this period.</div>`}</div>
     <div class="card"><h3>Equipment usage log</h3>${dks.length ? `<table><thead><tr><th>Date</th><th>Equipment ID</th><th>Assigned vessel / task allocation</th><th class="num">Start hours (meter)</th><th class="num">End hours (meter)</th><th class="num">Total hours</th></tr></thead><tbody>
@@ -1101,4 +1106,15 @@ PAGES.report = { allowed: () => true, page: () => {
   const al = $("#addLog"); if (al) al.onclick = () => editLog(null);
   const ay = $("#addYard"); if (ay) ay.onclick = () => editTime({ StartAt: nowStamp(), Billable: "No" }, null);
   $$("[data-log]").forEach(tr => tr.onclick = () => editLog(byRef("opsLog", tr.dataset.log)));
+  $$("[data-pct]").forEach(b => b.onclick = async () => {
+    const d = b.dataset.pct, mine = logs.filter(l => l.LogDate === d), last = mine[mine.length - 1];
+    const v = await formDialog(`Max completion rate · ${fmtDate(d)}`, [["CompletionPct", "Completion so far (%)", "num", null, { required: true }]], { CompletionPct: pctOf(d) }, { cols: 1,
+      intro: `<p class="small muted">Your estimate of how much of the overall wharf work (cargo receivals, collections and vessel loading) is done, as at the end of this day.${last ? "" : " There's no ops log entry for this day, so one is added for it."}</p>` });
+    if (!v) return;
+    const pct = RMCBill.num(v.CompletionPct);
+    if (pct < 0 || pct > 100) return ask("Enter a percentage from 0 to 100.", { no: false });
+    if (last) await save("opsLog", last.ClientRef, { CompletionPct: pct }, `Completion ${fmtDate(d)}`);
+    else await save("opsLog", null, { LogDate: d, Title: "Daily completion", OperationType: "Other", OpsStatus: "Ongoing", CompletionPct: pct }, `Completion ${fmtDate(d)}`);
+    route();
+  });
 } };

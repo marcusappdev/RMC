@@ -83,6 +83,22 @@ the "container at Kennedy Wharf" list sent back and forth and ticked by hand.
   short-shipped from the earlier call.
 - The logic is in `shared/rmc-status.js` (tested in `tests/rmc-status.test.js`).
 
+## Daily wharf brief
+
+**Today > Morning brief** writes the daily post for the team's WhatsApp group
+the way it is typed by hand: stationary (laid-up) vessels, vessels in port and
+what they're doing (berthed, loading, discharged with etd, departed), vessels
+expected in the next 3 days, wharf ops today (receivals with "x of y in",
+loading, discharges, backload removal, open ops log entries) and backloads
+waiting to be collected. **Wharf ops today** is the evening version, per vessel,
+from the operational report, receivals, loading and water/fuel deliveries, with
+tomorrow's arrivals and planned loading. Both can be edited before copying.
+
+- A laid-up vessel is a call with the purpose *Lay-up / alongside*; keep it open
+  while the vessel is alongside (so it is billed too).
+- *Note for the daily brief* on a call adds words such as "await NMSA dispensation".
+- Logic in `shared/rmc-brief.js` (tested in `tests/rmc-brief.test.js`).
+
 ## How a vessel call works
 
 1. **Berth application**: vessel, who pays the vessel charges (the shipowner or charterer),

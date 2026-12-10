@@ -141,7 +141,7 @@ Pause-Step "STEP 3 of 5 - Create the operations lists (calls, cargo, dockets, ti
 
 # Vessel calls: berth application -> allocation -> arrival / departure. Services and Extras are JSON.
 Ensure-AppList "${Prefix}Calls" "Vessel calls - berth applications, berth and laydown allocation, arrival and departure" "Call no" `
-    @("Applicant","ApplicantPhone","Purpose","CallStatus","ETA","ETD","ATA","ATD","LastPort","NextPort","DGOnBoard","ShoreCrane","VesselInvoiceRef","Voyage","VORClerk","VORRep","LoadFrom","CargoCutoff",
+    @("Applicant","ApplicantPhone","Purpose","CallStatus","ETA","ETD","ATA","ATD","LastPort","NextPort","DGOnBoard","ShoreCrane","VesselInvoiceRef","Voyage","VORClerk","VORRep","LoadFrom","CargoCutoff","BriefNote",
       "ApplicantPhoneAH","SecurityOfficer","SecurityPhone","SecurityLevel","GasFree","InertGas","InertGasOK","BerthSide","LineBoats","Pilot","MasterExempt",
       "BowThruster","SternThruster","OversizeCargo","BunkerSupplier","WaterSupplier","WasteType","EngineImmob","HotWorks","OtherServices","TermsAgreed") `
     @("LOA","DischargeTEU","LoadTEU","DischargeBB","LoadBB","DischargeFEU","LoadFEU","DischargeLiquidT","LoadLiquidT","Tugs") @("Services","Extras","Notes") `

@@ -61,6 +61,28 @@ dockets: hour meter start and end, or clock time when there are no readings) and
 (hours, active days, Active / Standby for every machine). Yard work with no vessel call is added with
 *Add yard time* and *Add equipment use (no vessel)*.
 
+## Cargo status for WhatsApp, and ready to load
+
+Shipping lines and the wharf keep each other posted in a WhatsApp group, with
+the "container at Kennedy Wharf" list sent back and forth and ticked by hand.
+
+- **Cargo status for WhatsApp** (call header and the load master tablet) makes
+  that list from the manifest: grouped by consignee, each unit marked received,
+  not yet received, part received, short-shipped from an earlier call, MT
+  discharge, or loaded, with a count at the end. Copy it, or share it straight
+  to WhatsApp. The heading is `RMC_TABLET.STATUS_TITLE` in the config.
+- **Ready to load.** The wharf rule is all load cargo at the wharf before
+  loading starts. The call shows "Load cargo in: 18 of 21" until everything is
+  in, and the call form has *Loading starts (planned)* and a *cut-off*. On the
+  tablet, loading a unit while cargo is still to come asks first, and if the
+  clerk goes ahead it is noted on the operational report.
+- **Short-shipped cargo.** Load cargo still on the wharf when the vessel sails
+  shows on that call's manifest. An open call's manifest offers to add it
+  ("Add to this call"); it keeps its laydown date (storage keeps counting, and
+  storage or handling already invoiced isn't charged again) and is marked
+  short-shipped from the earlier call.
+- The logic is in `shared/rmc-status.js` (tested in `tests/rmc-status.test.js`).
+
 ## How a vessel call works
 
 1. **Berth application**: vessel, who pays the vessel charges (the shipowner or charterer),

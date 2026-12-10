@@ -122,6 +122,7 @@ const RMC_CHOICES = {
 
 /* Load-master tablet: how long a device keeps a running timer without a stop
    before it asks (a forgotten timer). Hours. */
-const RMC_TABLET = { TIMER_WARN_HOURS: 10 };
+/* STATUS_TITLE heads the cargo status text sent to the shipping lines' WhatsApp group */
+const RMC_TABLET = { TIMER_WARN_HOURS: 10, STATUS_TITLE: "Cargo at Kennedy Wharf" };
 
 if (typeof module !== "undefined") module.exports = { RMC_TENANT, RMC_BRAND, RMC_ISSUER, RMC_RULES, RMC_ROLES, RMC_CHOICES, RMC_TABLET };

@@ -79,6 +79,7 @@ const CALL_FIELDS = [
   ["AgentRef", "Agency / applicant company", "ref:clients"], ["Applicant", "Authorised person"], ["ApplicantPhone", "Phone (day)"], ["ApplicantPhoneAH", "Phone (after hours)"],
   ["Purpose", "What for", "sel", CHOICES.CALL_PURPOSES], ["CallStatus", "Status", "sel", CHOICES.CALL_STATUSES],
   ["ETA", "Arrival (expected)", "dt"], ["ETD", "Departure (expected)", "dt"], ["ATA", "Arrived alongside (actual)", "dt"], ["ATD", "Departed (actual)", "dt"],
+  ["LoadFrom", "Loading starts (planned)", "dt"], ["CargoCutoff", "All load cargo at the wharf by (cut-off)", "dt"],
   ["BerthRef", "Berth allocated", "ref:berths", r => r.Active !== "No"], ["LaydownRef", "Laydown area allocated", "ref:laydowns", r => r.Active !== "No"],
   ["LOA", "LOA for berthage (m)", "num"], ["Voyage", "Voyage no"], ["LastPort", "Last port"], ["NextPort", "Next port"],
   ["DischargeTEU", "Discharge TEU", "num"], ["LoadTEU", "Load TEU", "num"], ["DischargeBB", "Discharge B/B tons", "num"], ["LoadBB", "Load B/B tons", "num"],
@@ -103,14 +104,15 @@ PAGES.call = { allowed: () => true, page: () => {
   if (S.param === "new") return callForm(null);
   const c = callOf(S.param); if (!c) { page(`<div class="card empty">That vessel call isn't here (it may have been deleted).</div>`); return; }
   const tabs = CALL_TABS.filter(t => !t[2] || t[2]());
-  const head = `<div class="bar"><h2>${esc(c.Title)} · ${esc(vesselOf(c)?.Title || "")}</h2> ${tag(c.CallStatus || "Applied")}<span class="grow"></span>
-      <a class="btn" href="#/call/${esc(c.ClientRef)}/pack">Billing pack</a>
+  const head = `<div class="bar"><h2>${esc(c.Title)} · ${esc(vesselOf(c)?.Title || "")}</h2> ${tag(c.CallStatus || "Applied")} ${readyTag(c)}<span class="grow"></span>
+      <button class="btn" id="waStatus">Cargo status for WhatsApp</button><a class="btn" href="#/call/${esc(c.ClientRef)}/pack">Billing pack</a>
       ${canOps() && ACTIVE_CALL(c) ? `<a class="btn" href="#/tablet/${esc(c.ClientRef)}">Open on the tablet</a>` : ""}</div>
     <div class="tabs">${tabs.map(([k, l]) => `<a href="#/call/${esc(c.ClientRef)}${k ? "/" + k : ""}" class="${(S.sub || "") === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
   const tab = { "": () => callForm(c, head), manifest: () => manifestTab(c, head), dockets: () => docketsTab(c, head), labour: () => labourTab(c, head),
     provisions: () => provisionsTab(c, head), charges: () => chargesTab(c, head), vor: () => vorTab(c, head), vorprint: () => vorPrint(c), bapprint: () => berthAppPrint(c), pack: () => billingPack(c),
     tallyDischarge: () => tallyPrint(c, "Discharge"), tallyLoad: () => tallyPrint(c, "Load") }[S.sub || ""];
   (tab || (() => callForm(c, head)))();
+  const wa = $("#waStatus"); if (wa) wa.onclick = () => statusDialog(c);
 } };
 
 function callForm(c, head = "") {
@@ -203,6 +205,7 @@ const CARGO_FIELDS = [
   ["CargoState", "Where it is", "sel", CHOICES.CARGO_STATES], ["Truck", "Client's truck (rego / driver)"],
   ["DateIn", "On the wharf from", "date"], ["DateOut", "Off the wharf (loaded / collected)", "date"],
   ["DDNo", "Delivery docket no"], ["ReceivedQty", "Pieces received", "num"], ["ReceivedBy", "Received / DD signed by"], ["ReceivedAt", "Received", "dt"],
+  ["ShortShipFrom", "Short-shipped from (earlier call)"],
   ["ReceivalNote", "Condition / discrepancies on receival", "note"], ["Notes", "Notes", "note"]];
 function cargoFix(v) {
   if (v.CargoKind && v.CargoKind !== "Container") { v.ContType = ""; v.OOG = v.OOG === "Yes" ? "Yes" : "No"; }
@@ -221,11 +224,13 @@ function manifestTab(c, head) {
     ${canOps() ? `<button class="btn" id="impMeasure">Import Cargo Measure CSV</button><button class="btn" id="pasteMan">Paste manifest from Excel</button><button class="btn primary" id="addCargo">Add cargo line</button>` : ""}</div>
     <p class="small muted">${boxes.length} container lines (${boxes.reduce((s, x) => s + (RMCBill.num(x.Qty) || 1), 0)} boxes) · ${bb.length} breakbulk / machinery lines, ${rt.toFixed(3)} revenue tonnes ·
       Cargo with a consignee is charged to that consignee; the rest to ${esc(nameOf("clients", c.OwnerRef) || "the shipowner")}.</p>
+    ${shortShipBanners(c)}
     ${rows.length ? cargoTable(rows, { call: false }) : `<div class="empty">No cargo yet. Add lines, paste the client's manifest from Excel, or import the Cargo Measure app's CSV.</div>`}</div>`);
   wireCargo(c);
   const a = $("#addCargo"); if (a) a.onclick = () => editCargo(null, c);
   const im = $("#impMeasure"); if (im) im.onclick = () => importMeasure(c);
   const pm = $("#pasteMan"); if (pm) pm.onclick = () => pasteManifest(c);
+  const ci = $("#carryIn"); if (ci) ci.onclick = () => carryIn(c);
 }
 function cargoTable(rows, o = {}) {
   return `<table><thead><tr><th>Marks</th><th>Description</th>${o.call !== false ? "<th>Vessel call</th>" : "<th>Dir</th>"}<th>Kind</th><th class="num">Qty</th><th class="num">m3</th><th class="num">t</th><th class="num">RT</th>
@@ -627,6 +632,82 @@ function vorPrint(c) {
     </div>`;
 }
 
+/* ---------------- Cargo status for the chat group, and the readiness to load ----------------
+   The wharf rule: all load cargo at the wharf before loading starts (no loading and
+   receiving at the same time). Cargo left on the wharf when a vessel sails is
+   short-shipped: it is added to a later call from that call's manifest. */
+const callCargo = c => D.cargo.filter(x => x.CallRef === c.ClientRef);
+function readyTag(c) {
+  const r = RMCStatus.readiness(callCargo(c));
+  if (r.none || !OPEN_CALL(c)) return "";
+  return r.ok ? tag(`Load cargo all in (${r.total})`, "ok") : tag(`Load cargo in: ${r.ready} of ${r.total}`, "bad");
+}
+function readyLine(c) {
+  const r = RMCStatus.readiness(callCargo(c));
+  if (r.none || r.ok || !OPEN_CALL(c)) return "";
+  const late = c.CargoCutoff && nowStamp() > c.CargoCutoff;
+  return `<div class="banner${late ? " err" : ""}">Not ready to load: ${r.outstanding.length} still to come (${esc(r.outstanding.map(x => x.Title).join(", "))})${c.CargoCutoff ? `. Cut-off ${esc(fmtDT(c.CargoCutoff))}${late ? " has passed" : ""}` : ""}.</div>`;
+}
+async function loadGate(c) {
+  const r = RMCStatus.readiness(callCargo(c));
+  if (r.ok || r.none || S.gateOk === c.ClientRef) return true;
+  if (!(await ask(`Not all load cargo is at the wharf: ${r.ready} of ${r.total} in.\nStill to come: ${r.outstanding.map(x => x.Title).join(", ")}.\n\nThe wharf rule is all cargo in before loading starts. Start loading anyway? This is noted on the operational report.`, { title: "Cargo not all in", yes: "Load anyway" }))) return false;
+  S.gateOk = c.ClientRef;
+  await save("events", null, { Kind: "Other", EventAt: nowStamp(), Chargeable: "No", CallRef: c.ClientRef, EnteredBy: me(),
+    Title: `Loading started before all cargo was at the wharf (${r.ready} of ${r.total} in; still to come: ${r.outstanding.map(x => x.Title).join(", ")}).` }, "Noted on the report");
+  return true;
+}
+function statusTextOf(c, o = {}) {
+  return RMCStatus.statusText(callCargo(c), { title: RMC_TABLET.STATUS_TITLE || "Cargo at the wharf", vessel: vesselOf(c)?.Title || "", callName: c.Title, purpose: c.Purpose,
+    when: c.LoadFrom ? fmtDT(c.LoadFrom) : "", cutoff: c.CargoCutoff ? fmtDT(c.CargoCutoff) : "", asAt: fmtDT(nowStamp()),
+    consignee: ref => nameOf("clients", ref), owner: nameOf("clients", c.OwnerRef), breakbulk: o.breakbulk });
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch { const a = $("#waText"); if (!a) return false; a.select(); try { return document.execCommand("copy"); } catch { return false; } }
+}
+function statusDialog(c) {
+  const p = formDialog(`Cargo status · ${vesselOf(c)?.Title || ""} ${c.Title}`, [], {}, { ok: "Copy", cols: 1,
+    intro: `<p class="small muted">Live from the manifest, grouped by consignee. Copy it and paste it into the WhatsApp group, or share it straight to WhatsApp.</p>
+      <label class="chk"><input type="checkbox" id="waBB" checked> Include break bulk lines</label>
+      <textarea id="waText" rows="16" style="width:100%;font-family:inherit"></textarea>
+      <p><button type="button" class="btn" id="waShare">Share to WhatsApp</button></p>` });
+  const fill = () => { $("#waText").value = statusTextOf(c, { breakbulk: $("#waBB").checked }); };
+  fill(); $("#waBB").onchange = fill;
+  $("#waShare").onclick = async () => {
+    const t = $("#waText").value;
+    if (navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e?.name === "AbortError") return; } }
+    window.open("https://wa.me/?text=" + encodeURIComponent(t), "_blank", "noopener");
+  };
+  p.then(async v => { if (v) toast((await copyText($("#waText").value)) ? "Copied - paste it into the WhatsApp group" : "Select the text and copy it"); });
+}
+/* Load cargo still on the wharf whose vessel has sailed (or whose call is closed) */
+const sailed = o => !o || !!o.ATD || !OPEN_CALL(o);
+const leftBehind = c => D.cargo.filter(x => x.CallRef !== c.ClientRef && RMCStatus.isLoadSide(x) && RMCStatus.atWharf(x) && sailed(callOf(x.CallRef)));
+function shortShipBanners(c) {
+  const out = [];
+  if (sailed(c)) {
+    const left = callCargo(c).filter(x => RMCStatus.isLoadSide(x) && RMCStatus.atWharf(x));
+    if (left.length) out.push(`<div class="banner">${left.length} load unit${left.length === 1 ? " was" : "s were"} not loaded and ${left.length === 1 ? "is" : "are"} still on the wharf (short-shipped): ${esc(left.map(x => x.Title).join(", "))}. Add ${left.length === 1 ? "it" : "them"} to the next call from that call's manifest.</div>`);
+  } else if (canOps()) {
+    const lb = leftBehind(c);
+    if (lb.length) out.push(`<div class="banner">${lb.length} short-shipped unit${lb.length === 1 ? " is" : "s are"} on the wharf from vessels that have sailed. <button class="btn sm" id="carryIn">Add to this call</button></div>`);
+  }
+  return out.join("");
+}
+async function carryIn(c) {
+  const lb = leftBehind(c).sort((a, b) => String(a.CallRef).localeCompare(String(b.CallRef)));
+  const p = formDialog(`Short-shipped cargo for ${vesselOf(c)?.Title || ""} ${c.Title}`, [], {}, { ok: "Add to this call", cols: 1,
+    intro: `<p class="small muted">Load cargo still on the wharf after its vessel sailed. Tick what goes on this call. Storage keeps counting from the day it came in; anything already invoiced isn't charged again.</p>
+      ${lb.map(x => { const o = callOf(x.CallRef);
+        return `<label class="chk" style="display:block"><input type="checkbox" data-carry="${esc(x.ClientRef)}" ${o && o.VesselRef === c.VesselRef ? "checked" : ""}> <b>${esc(x.Title)}</b> ${esc(x.Description || "")} · ${esc(nameOf("clients", x.ConsigneeRef) || "")} · from ${esc(callName(o) || "an earlier call")}, on the wharf since ${esc(fmtDate(x.DateIn))}</label>`; }).join("")}` });
+  const v = await p; if (!v) return;
+  const picked = $$("[data-carry]").filter(b => b.checked).map(b => byRef("cargo", b.dataset.carry));
+  for (const x of picked) { const o = callOf(x.CallRef);
+    await save("cargo", x.ClientRef, { CallRef: c.ClientRef, ShortShipFrom: x.ShortShipFrom || callName(o), ShortShipRef: x.ShortShipRef || o?.ClientRef || "", CargoState: "On wharf", TalliedAt: "", TalliedBy: "" }, `${x.Title} added`); }
+  toast(`${picked.length} unit${picked.length === 1 ? "" : "s"} added to ${c.Title}`); route();
+}
+
 /* ---------------- Cargo & laydown ---------------- */
 PAGES.cargo = { allowed: () => true, page: () => {
   const f = S.filter && D.laydowns.some(l => l.ClientRef === S.filter) ? S.filter : "";
@@ -688,7 +769,7 @@ PAGES.tablet = { allowed: canOps, page: () => {
         return open ? `<button class="btn primary" data-evend="${esc(open.ClientRef)}">Finish ${esc(k.toLowerCase())} <span class="timer" data-since="${esc(open.EventAt)}"></span></button>`
           : `<button class="btn" data-evk="${esc(k)}">${esc(k === "Other" ? "Other note" : k)}${VOR[k].timed ? " start" : ""}</button>`; }).join("")}</div>
       ${evs.slice(-5).reverse().map(e => `<div class="small">${esc(fmtDate(e.EventAt).slice(0, 5))} ${esc(vorTime(e))} · ${esc(e.Title)}</div>`).join("") || `<div class="muted small">Nothing recorded yet - start with the toolbox meeting.</div>`}</div>
-    <div class="card"><h3>Cargo</h3>${cargo.length ? `<table><thead><tr><th>Marks</th><th>Description</th><th>Dir</th><th>Where</th><th></th></tr></thead><tbody>
+    <div class="card"><div class="bar"><h3>Cargo</h3> ${readyTag(c)}<span class="grow"></span><button class="btn" id="tbWa">Cargo status for WhatsApp</button></div>${readyLine(c)}${cargo.length ? `<table><thead><tr><th>Marks</th><th>Description</th><th>Dir</th><th>Where</th><th></th></tr></thead><tbody>
       ${cargo.map(x => `<tr><td>${esc(x.Title)}</td><td>${esc(x.Description)}</td><td>${esc(x.Direction)}</td><td>${esc(x.CargoState || "Expected")}${x.DateIn ? " since " + esc(fmtDate(x.DateIn)) : ""}</td>
         <td class="nowrap">${cargoButtons(x)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">All cargo for this call is loaded or collected.</div>`}</div>`);
   const tick = () => $$(".timer[data-since]").forEach(el => { const m = RMCBill.minutesBetween(el.dataset.since, nowStamp()); el.textContent = `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
@@ -721,14 +802,17 @@ PAGES.tablet = { allowed: canOps, page: () => {
     if (e.Kind === "Delay") return editEvent({ ...e, EndAt: nowStamp() }, c);           // check the cause and whether it is charged
     await save("events", e.ClientRef, { EndAt: nowStamp() }, `${e.Kind} finished`); route(); });
   const arr = $("#tbArr"); if (arr) arr.onclick = async () => { await save("calls", c.ClientRef, { ATA: nowStamp(), CallStatus: "Berthed" }); route(); };
+  $("#tbWa").onclick = () => statusDialog(c);
   const dep = $("#tbDep"); if (dep) dep.onclick = async () => {
     const running = docks.filter(k => !k.EndAt).length + ts.filter(t => !t.EndAt).length;
-    if (!(await ask(`Record ${vesselOf(c)?.Title} as departed now?${running ? `\n${running} machine(s) / crew are still running - stop them first if they've finished.` : ""}`))) return;
+    const left = callCargo(c).filter(x => RMCStatus.isLoadSide(x) && RMCStatus.atWharf(x));
+    if (!(await ask(`Record ${vesselOf(c)?.Title} as departed now?${running ? `\n${running} machine(s) / crew are still running - stop them first if they've finished.` : ""}${left.length ? `\n${left.length} load unit(s) are still on the wharf and will show as short-shipped: ${left.map(x => x.Title).join(", ")}.` : ""}`))) return;
     await save("calls", c.ClientRef, { ATD: nowStamp(), CallStatus: "Departed" }); route();
   };
   $$("[data-rcv]").forEach(b => b.onclick = () => receiveCargo(byRef("cargo", b.dataset.rcv), c));
   $$("[data-mv]").forEach(b => b.onclick = async () => {
     const [ref, state] = b.dataset.mv.split("|"), x = byRef("cargo", ref), f = { CargoState: state };
+    if (state === "Loaded" && RMCStatus.isLoadSide(x) && !(await loadGate(c))) return;
     if (state === "On wharf" && !x.DateIn) f.DateIn = today();
     if ((state === "Loaded" || state === "Collected") && !x.DateOut) f.DateOut = today();
     if (!x.TalliedAt && (state === "Loaded" || x.Direction === "Discharge")) { f.TalliedAt = nowStamp(); f.TalliedBy = me(); }   // over the ship's side

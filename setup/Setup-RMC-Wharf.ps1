@@ -119,7 +119,7 @@ Ensure-AppList "${Prefix}Berths" "Berthing points (wharf faces and the RORO ramp
     @("BerthType","Active") @("MaxLOA") @("Notes") @()
 
 Ensure-AppList "${Prefix}Laydowns" "Laydown areas for containers and breakbulk" "Area" `
-    @("AreaType","Active") @("AreaM2") @("Notes") @()
+    @("AreaType","Active") @("AreaM2","CapacityTEU","CapacityRT") @("Notes") @()
 
 Ensure-AppList "${Prefix}Equipment" "Cranes, forklifts and other equipment - RMC's own and subcontracted" "Equipment" `
     @("EquipType","Owner","Supplier","RateCode","Active","AssetId","DefectOpen","DefectAt","DefectBy","OutOfService","DefectPhoto","DefectFixedAt","DefectFixedBy") @() @("Notes","DefectFixNote") @()

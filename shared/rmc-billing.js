@@ -165,6 +165,27 @@
   /* Who pays for a cargo line. The wharf invoices the shipping company (shipowner / operator), which
      bills its own customers; only a call set to charge consignees bills each line's consignee. */
   const cargoPayer = (c, call) => (call?.CargoBillTo === "Consignees" && c?.ConsigneeRef) ? c.ConsigneeRef : (call?.OwnerRef || "");
+  /* What is on one laydown area: containers in TEU (a 40ft is 2, a 10ft half), full / empty units,
+     other cargo in revenue tonnes, tonnes and pieces, and storage. A % full is given only when the
+     area has a capacity set (CapacityTEU and / or CapacityRT) - never guessed from m2. */
+  function laydownSummary(items, laydown, today) {
+    const s = { lines: 0, units: 0, teu: 0, full: 0, empty: 0, bbLines: 0, rt: 0, t: 0, pcs: 0, late: 0, maxDays: 0, pct: null };
+    for (const c of items || []) {
+      s.lines++;
+      if (kindOf(c) === "Container") {
+        const q = num(c.Qty) || 1, sz = sizeOf(c);
+        s.units += q; s.teu += q * (sz === "40" ? 2 : sz === "10" ? 0.5 : 1);
+        if (boxOf(c) === "MTY") s.empty += q; else s.full += q;
+      } else { s.bbLines++; s.rt += revenueTonnes(c); s.t += num(c.Kg) / 1000; s.pcs += num(c.Qty) || 1; }
+      if (c.DateIn) { const st = storageDays(c.DateIn, c.DateOut, today); if (st.chargeable > 0) s.late++; s.maxDays = Math.max(s.maxDays, st.days); }
+    }
+    s.rt = Math.round(s.rt * 10) / 10; s.t = Math.round(s.t * 10) / 10;
+    const capT = num(laydown?.CapacityTEU), capR = num(laydown?.CapacityRT), p = [];
+    if (capT > 0) p.push(s.teu / capT * 100);
+    if (capR > 0) p.push(s.rt / capR * 100);
+    if (p.length) s.pct = Math.round(Math.max(...p));
+    return s;
+  }
   function callCharges(d) {
     const call = d.call, owner = call.OwnerRef || "", out = [], warn = [];
     const add = l => { out.push(l); if (l.poa) warn.push(`${l.code}: no rate in the pricebook (POA) - enter the rate on the invoice`); };
@@ -318,6 +339,6 @@
   }
 
   const api = { num, toea, kina, r2, yes, stamp, minutesBetween, fmtDT, revenueTonnes, footprint, equipmentHours, labourHours, equipmentDays,
-    storageDays, docketMinutes, rateFor, line, handlingCode, handlingCodeFor, storageCode, cargoPayer, callCharges, totals, nextNumber, provisionCode, RULES: R };
+    storageDays, docketMinutes, rateFor, line, handlingCode, handlingCodeFor, storageCode, cargoPayer, laydownSummary, callCharges, totals, nextNumber, provisionCode, RULES: R };
   if (typeof module !== "undefined") module.exports = api; else root.RMCBill = api;
 })(typeof window !== "undefined" ? window : globalThis);

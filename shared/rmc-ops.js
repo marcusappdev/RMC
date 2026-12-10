@@ -892,17 +892,27 @@ async function checkConditions() {
 }
 
 /* ---------------- Cargo & laydown ---------------- */
+function layCard(l, items) {
+  const s = RMCBill.laydownSummary(items, l, today()), n = (v, d = 0) => Number(v).toLocaleString("en-AU", { maximumFractionDigits: d });
+  const big = s.pct !== null ? `${s.pct}%` : s.units && !s.bbLines ? `${n(s.teu, 1)} TEU` : s.bbLines && !s.units ? `${n(s.rt, 1)} RT` : s.lines ? `${s.lines} lines` : "Empty";
+  const parts = [];
+  if (s.units) parts.push(`${n(s.teu, 1)} TEU · ${s.units} unit${s.units === 1 ? "" : "s"} (${s.full} full, ${s.empty} empty)`);
+  if (s.bbLines) parts.push(`${n(s.rt, 1)} RT · ${n(s.t, 1)} t · ${n(s.pcs)} pcs · ${s.bbLines} line${s.bbLines === 1 ? "" : "s"}`);
+  const cap = [RMCBill.num(l.CapacityTEU) ? `of ${n(l.CapacityTEU)} TEU` : "", RMCBill.num(l.CapacityRT) ? `of ${n(l.CapacityRT)} RT` : ""].filter(Boolean).join(" / ");
+  return `<div class="kpi lay"><b>${esc(big)}</b><span>${esc(l.Title)}${cap ? " · " + esc(cap) : ""}</span>
+    ${parts.map(p => `<div class="small">${esc(p)}</div>`).join("")}
+    ${s.late ? `<div>${tag(`${s.late} past free storage · longest ${s.maxDays} days`, "bad")}</div>` : s.lines ? `<div class="small muted">All within free storage${s.maxDays ? ` · longest ${s.maxDays} days` : ""}</div>` : ""}</div>`;
+}
 PAGES.cargo = { allowed: () => true, page: () => {
   const f = S.filter && D.laydowns.some(l => l.ClientRef === S.filter) ? S.filter : "";
   const wharf = D.cargo.filter(onWharf);
   const rows = wharf.filter(x => !f || x.LaydownRef === f);
   const lays = D.laydowns.filter(l => l.Active !== "No");
-  page(`<div class="kpis">${lays.map(l => { const items = wharf.filter(x => x.LaydownRef === l.ClientRef), used = items.reduce((s, x) => s + cargoArea(x), 0), pct = RMCBill.num(l.AreaM2) ? Math.round(used / RMCBill.num(l.AreaM2) * 100) : 0;
-      return `<div class="kpi"><b>${pct}%</b><span>${esc(l.Title)} · ${Math.round(used)} of ${esc(l.AreaM2 || "?")} m2 · ${items.length} lines</span></div>`; }).join("")}
+  page(`<div class="kpis">${lays.map(l => layCard(l, wharf.filter(x => x.LaydownRef === l.ClientRef))).join("")}
       <div class="kpi"><b>${wharf.filter(x => !x.LaydownRef).length}</b><span>Not allocated to a laydown</span></div></div>
     <div class="card"><div class="bar"><h3>Cargo on the wharf</h3><span class="grow"></span>${canOps() ? `<button class="btn" id="impAll">Import Cargo Measure CSV</button>` : ""}</div>
       <div class="chips" style="margin-bottom:12px"><span class="chip ${f ? "" : "on"}" data-lay="">All areas</span>${lays.map(l => `<span class="chip ${f === l.ClientRef ? "on" : ""}" data-lay="${esc(l.ClientRef)}">${esc(l.Title)}</span>`).join("")}</div>
-      <p class="small muted">Storage is free for the first ${RULES.FREE_STORAGE_DAYS} days (the day it arrives counts as day 1). After that it's charged to the shipowner / operator, or to the consignee on calls set to bill consignees. Area used counts containers at their standard footprint and other cargo at length x width.</p>
+      <p class="small muted">Storage is free for the first ${RULES.FREE_STORAGE_DAYS} days (the day it arrives counts as day 1). After that it's charged to the shipowner / operator, or to the consignee on calls set to bill consignees. The cards add up what is on each area: containers in TEU (a 40ft counts 2), other cargo in revenue tonnes. A % full shows once the area has a capacity (Berths &amp; equipment).</p>
       ${rows.length ? cargoTable(rows) : `<div class="empty">No cargo on the wharf${f ? " in this area" : ""}.</div>`}</div>`);
   $$("[data-lay]").forEach(ch => ch.onclick = () => { S.filter = ch.dataset.lay; route(); });
   wireCargo(null);

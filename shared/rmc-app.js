@@ -308,8 +308,10 @@ const SCHEMA = {
     ["Title", "Name", "text", null, { required: true }], ["BerthType", "Type", "sel", ["Wharf", "Ramp"]], ["MaxLOA", "Longest vessel (LOA m)", "num"], ["Active", "In use", "yn", null, { def: "Yes" }], ["Notes", "Notes", "note"]],
     cols: [["Title", "Berth"], ["BerthType", "Type"], ["MaxLOA", "Max LOA m", "num"], ["Active", "In use"]] },
   laydowns: { label: "Laydown area", list: "laydowns", fields: [
-    ["Title", "Name", "text", null, { required: true }], ["AreaType", "Type", "sel", ["Open", "Covered", "DG"]], ["AreaM2", "Area (m2)", "num"], ["Active", "In use", "yn", null, { def: "Yes" }], ["Notes", "Notes", "note"]],
-    cols: [["Title", "Area"], ["AreaType", "Type"], ["AreaM2", "m2", "num"], ["Active", "In use"]] },
+    ["Title", "Name", "text", null, { required: true }], ["AreaType", "Type", "sel", ["Open", "Covered", "DG"]], ["AreaM2", "Area (m2)", "num"],
+    ["CapacityTEU", "Holds (TEU) - for the % full on the Cargo page; blank = no %", "num"], ["CapacityRT", "Holds (revenue tonnes) - for the % full; blank = no %", "num"],
+    ["Active", "In use", "yn", null, { def: "Yes" }], ["Notes", "Notes", "note"]],
+    cols: [["Title", "Area"], ["AreaType", "Type"], ["AreaM2", "m2", "num"], ["CapacityTEU", "Holds TEU", "num"], ["CapacityRT", "Holds RT", "num"], ["Active", "In use"]] },
   equipment: { label: "Equipment", list: "equipment", fields: [
     ["Title", "Name", "text", null, { required: true }], ["AssetId", "Equipment ID (e.g. FK01)"], ["EquipType", "Type", "sel", CHOICES.EQUIP_TYPES], ["Owner", "Owned by", "sel", ["RMC", "Subcontract"]],
     ["Supplier", "Subcontractor (when subcontracted)"], ["RateCode", "Pricebook code", "code"], ["Active", "In use", "yn", null, { def: "Yes" }], ["Notes", "Notes", "note"]],

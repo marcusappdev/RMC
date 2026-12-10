@@ -193,3 +193,14 @@ test("cargo is charged to the shipowner unless the call bills consignees", () =>
   assert.deepEqual(payers({ ...call, VesselInvoiceRef: "x", CargoBillTo: "Consignees" }), ["con"]);
   assert.equal(B.cargoPayer({ ConsigneeRef: "" }, { OwnerRef: "own", CargoBillTo: "Consignees" }), "own");   // no consignee: shipowner
 });
+
+test("laydown cards: TEU for containers, RT for break bulk, % only with a capacity", () => {
+  const items = [{ CargoKind: "Container", Size: "40", Box: "FCL", Qty: 1, DateIn: "2026-08-20" }, { CargoKind: "Container", Size: "20", Box: "MTY", Qty: 2, DateIn: "2026-08-29" },
+    { CargoKind: "Breakbulk", Qty: 10, Kg: 20000, DateIn: "2026-08-28" }];
+  const s = B.laydownSummary(items, {}, "2026-08-30");
+  assert.equal(s.teu, 4); assert.equal(s.units, 3); assert.equal(s.full, 1); assert.equal(s.empty, 2);
+  assert.equal(s.rt, 20); assert.equal(s.t, 20); assert.equal(s.pcs, 10); assert.equal(s.pct, null);
+  assert.equal(s.late, 1); assert.equal(s.maxDays, 11);
+  assert.equal(B.laydownSummary(items, { CapacityTEU: 40 }, "2026-08-30").pct, 10);
+  assert.equal(B.laydownSummary(items, { CapacityRT: 50 }, "2026-08-30").pct, 40);
+});

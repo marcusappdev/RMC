@@ -422,7 +422,7 @@ function berthAppPrint(c) {
   const ynS = k => svc[k] ? "Y" : "N";
   const kv = pairs => `<table class="vt kvt"><tbody>${pairs.map(r => `<tr>${r.map(([a, b]) => `<td class="k">${a}</td><td>${b ?? ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   const d = s => fmtDate(s), t = s => String(s || "").slice(11, 16);
-  const two = (a, b) => (a ?? "") !== "" || (b ?? "") !== "" ? two(a ?? "", b ?? "") : "";
+  const two = (a, b) => (a ?? "") !== "" || (b ?? "") !== "" ? `${esc(a ?? "")} / ${esc(b ?? "")}` : "";
   const arr = c.ATA || c.ETA, dep = c.ATD || c.ETD, berth = byRef("berths", c.BerthRef);
   $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="#/call/${esc(c.ClientRef)}">Back</a><button class="btn primary" onclick="print()">Print / save as PDF</button></div>
     <div class="inv bap">

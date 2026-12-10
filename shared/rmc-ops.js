@@ -75,13 +75,25 @@ PAGES.calls = { allowed: () => true, page: () => {
 
 const CALL_FIELDS = [
   ["VesselRef", "Vessel", "ref:vessels", null, { required: true }], ["OwnerRef", "Bill vessel charges to (shipowner / charterer)", "ref:clients", null, { required: true }],
-  ["AgentRef", "Agency / applicant company", "ref:clients"], ["Applicant", "Authorised person"], ["ApplicantPhone", "Phone (day / after hours)"],
+  ["AgentRef", "Agency / applicant company", "ref:clients"], ["Applicant", "Authorised person"], ["ApplicantPhone", "Phone (day)"], ["ApplicantPhoneAH", "Phone (after hours)"],
   ["Purpose", "What for", "sel", CHOICES.CALL_PURPOSES], ["CallStatus", "Status", "sel", CHOICES.CALL_STATUSES],
   ["ETA", "Arrival (expected)", "dt"], ["ETD", "Departure (expected)", "dt"], ["ATA", "Arrived alongside (actual)", "dt"], ["ATD", "Departed (actual)", "dt"],
   ["BerthRef", "Berth allocated", "ref:berths", r => r.Active !== "No"], ["LaydownRef", "Laydown area allocated", "ref:laydowns", r => r.Active !== "No"],
   ["LOA", "LOA for berthage (m)", "num"], ["Voyage", "Voyage no"], ["LastPort", "Last port"], ["NextPort", "Next port"],
   ["DischargeTEU", "Discharge TEU", "num"], ["LoadTEU", "Load TEU", "num"], ["DischargeBB", "Discharge B/B tons", "num"], ["LoadBB", "Load B/B tons", "num"],
   ["DGOnBoard", "Dangerous goods on board", "yn"], ["ShoreCrane", "Shore crane required", "yn"], ["Notes", "Notes / services required", "note"]];
+/* The rest of RMC's "Berth Application and Final Arrival Notice", in its sections */
+const CALL_MORE = [
+  ["Vessel safety and navigation", [["SecurityOfficer", "Ship security officer"], ["SecurityPhone", "Security officer contact no"], ["SecurityLevel", "Current security level", "sel", ["", "1", "2", "3"]],
+    ["GasFree", "Tanks gas free", "yn"], ["InertGas", "Inert gas system", "yn"], ["InertGasOK", "Inert gas system operational", "yn"],
+    ["BerthSide", "Alongside", "sel", ["", "Ramp", "Starboard side", "Port side"]], ["Tugs", "No of tugs", "num"], ["LineBoats", "Line boats", "yn"],
+    ["Pilot", "PNGPCL pilot", "yn"], ["MasterExempt", "Master exempt", "yn"], ["BowThruster", "Bow thruster", "yn"], ["SternThruster", "Stern thruster", "yn"]]],
+  ["Cargo information", [["DischargeFEU", "Discharge FEU", "num"], ["LoadFEU", "Load FEU", "num"], ["DischargeLiquidT", "Discharge liquids (t)", "num"], ["LoadLiquidT", "Load liquids (t)", "num"],
+    ["OversizeCargo", "Oversize cargo", "yn"]]],
+  ["Services and approvals", [["BunkerSupplier", "Bunkers supplier"], ["WaterSupplier", "Water supplier"], ["WasteType", "Waste disposal", "sel", ["", "Domestic", "International"]],
+    ["EngineImmob", "Engine immobilisation (approval required)", "yn"], ["HotWorks", "Hot works (approval required)", "yn"], ["OtherServices", "Other port services"],
+    ["TermsAgreed", "Applicant agreed to the terms (signed application)", "yn"]]]];
+const CALL_MORE_FIELDS = CALL_MORE.flatMap(g => g[1]);
 const SERVICES = [["water", "Fresh water"], ["bunkers", "Bunker fuel"], ["waste", "Rubbish removal"], ["stevedores", "Stevedores"],
   ["equipment", "Equipment support"], ["mooring", "Mooring gang"], ["security", "Security at berth (charged per day)"]];
 const CALL_TABS = [["", "Berth application"], ["manifest", "Manifest"], ["vor", "Operational report"], ["dockets", "Machinery dockets"], ["labour", "Labour & shifts"], ["provisions", "Water, fuel & waste"], ["charges", "Charges", canMoney]];
@@ -94,7 +106,7 @@ PAGES.call = { allowed: () => true, page: () => {
       ${canOps() && ACTIVE_CALL(c) ? `<a class="btn" href="#/tablet/${esc(c.ClientRef)}">Open on the tablet</a>` : ""}</div>
     <div class="tabs">${tabs.map(([k, l]) => `<a href="#/call/${esc(c.ClientRef)}${k ? "/" + k : ""}" class="${(S.sub || "") === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
   const tab = { "": () => callForm(c, head), manifest: () => manifestTab(c, head), dockets: () => docketsTab(c, head), labour: () => labourTab(c, head),
-    provisions: () => provisionsTab(c, head), charges: () => chargesTab(c, head), vor: () => vorTab(c, head), vorprint: () => vorPrint(c),
+    provisions: () => provisionsTab(c, head), charges: () => chargesTab(c, head), vor: () => vorTab(c, head), vorprint: () => vorPrint(c), bapprint: () => berthAppPrint(c),
     tallyDischarge: () => tallyPrint(c, "Discharge"), tallyLoad: () => tallyPrint(c, "Load") }[S.sub || ""];
   (tab || (() => callForm(c, head)))();
 } };
@@ -105,11 +117,13 @@ function callForm(c, head = "") {
   const edit = canOps();
   page(`${head}<div class="card"><h3>${c ? "Berth application and allocation" : "New berth application"}</h3>
     <form id="callForm"><div class="grid3">${CALL_FIELDS.map(f => fieldHTML(f, row[f[0]])).join("")}</div>
+    ${CALL_MORE.map(([h, fs]) => `<div class="subhead">${esc(h)}</div><div class="grid3">${fs.map(f => fieldHTML(f, row[f[0]])).join("")}</div>`).join("")}
     <div class="subhead">Services required</div>
     <div class="chips">${SERVICES.map(([k, l]) => `<label class="chk"><input type="checkbox" name="svc_${k}" ${svc[k] ? "checked" : ""}> ${l}</label>`).join("")}</div>
     <div id="callWarn"></div>
     ${edit ? `<p><button class="btn primary">${c ? "Save changes" : "Save application"}</button>
-      ${c && isAdmin() ? `<button type="button" class="btn danger" id="delCall">Delete call</button>` : ""}</p>` : ""}</form></div>
+      ${c && isAdmin() ? `<button type="button" class="btn danger" id="delCall">Delete call</button>` : ""}</p>` : ""}
+    ${c ? `<p><a class="btn" href="#/call/${esc(c.ClientRef)}/bapprint">Print berth application</a></p>` : ""}</form></div>
     ${c ? extrasCard(c) : ""}`);
   const form = $("#callForm");
   if (!edit) $$("#callForm input,#callForm select,#callForm textarea").forEach(el => el.disabled = true);
@@ -136,7 +150,7 @@ function callForm(c, head = "") {
   check();
   form.onsubmit = async e => {
     e.preventDefault(); if (!edit) return;
-    const v = readFields(form, CALL_FIELDS);
+    const v = readFields(form, [...CALL_FIELDS, ...CALL_MORE_FIELDS]);
     if (!v.VesselRef || !v.OwnerRef) return toast("Choose the vessel and who pays the vessel charges");
     const ves = byRef("vessels", v.VesselRef); if (!v.LOA && ves?.LOA) v.LOA = RMCBill.num(ves.LOA);
     const s = Object.fromEntries(SERVICES.map(([k]) => [k, !!form["svc_" + k].checked]).filter(x => x[1]));
@@ -399,6 +413,45 @@ async function editProvision(p, c) {
   if (!p) { v.CallRef = c.ClientRef; v.EnteredBy = me(); }
   v.Title = v.Kind;
   await save("provisions", p?.ClientRef, v, `${v.Kind} ${v.Qty}`); route();
+}
+
+/* ---------------- Berth application and final arrival notice (printout, for signing) ---------------- */
+function berthAppPrint(c) {
+  const v = vesselOf(c) || {}, svc = (() => { try { return JSON.parse(c.Services || "{}"); } catch { return {}; } })();
+  const yn = x => RMCBill.yes(x) ? "Y" : x === "No" ? "N" : "";
+  const ynS = k => svc[k] ? "Y" : "N";
+  const kv = pairs => `<table class="vt kvt"><tbody>${pairs.map(r => `<tr>${r.map(([a, b]) => `<td class="k">${a}</td><td>${b ?? ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  const d = s => fmtDate(s), t = s => String(s || "").slice(11, 16);
+  const two = (a, b) => (a ?? "") !== "" || (b ?? "") !== "" ? `${esc(a ?? "")} / ${esc(b ?? "")}` : "";
+  const arr = c.ATA || c.ETA, dep = c.ATD || c.ETD, berth = byRef("berths", c.BerthRef);
+  $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="#/call/${esc(c.ClientRef)}">Back</a><button class="btn primary" onclick="print()">Print / save as PDF</button></div>
+    <div class="inv bap">
+      <div class="ihead"><div><img class="ilogo" src="assets/rmcpkw-logo.png" alt=""><h1>${esc(RMC_ISSUER.NAME)}</h1><div>Onshore &amp; Offshore Project Services · Port Moresby, PNG</div></div>
+        <div class="title">BERTH APPLICATION AND<br>FINAL ARRIVAL NOTICE<div style="font-size:13px;font-weight:400;letter-spacing:0">${esc(c.Title)}</div></div></div>
+      <div class="ititle">VESSEL DETAILS (all information in metres and tons)</div>
+      ${kv([[["Vessel name", esc(v.Title)], ["IMO number", esc(v.IMO)]], [["P&amp;I club", esc(v.PIClub)], ["Hull underwriter and location", esc(v.HullUnderwriter)]],
+        [["LOA", esc(c.LOA || v.LOA)], ["Beam", esc(v.Beam)]], [["Bridge to bow", esc(v.BridgeToBow)], ["GRT / SDWT", two(v.GRT, v.DWT)]],
+        [["Tanks gas free", yn(c.GasFree)], ["Inert gas system / operational", `${yn(c.InertGas)} / ${yn(c.InertGasOK)}`]],
+        [["Security officer", esc(c.SecurityOfficer)], ["Contact no", esc(c.SecurityPhone)]], [["Current security level", esc(c.SecurityLevel)], ["", ""]]])}
+      <div class="ititle">ARRIVAL / DEPARTURE INFORMATION (at berth, not pilot station)</div>
+      ${kv([[["Arrival date", esc(d(arr))], ["Arrival time", esc(t(arr))]], [["Departure date", esc(d(dep))], ["Departure time", esc(t(dep))]],
+        [["Berth no", esc(berth?.Title)], ["Alongside", esc(c.BerthSide || (berth?.BerthType === "Ramp" ? "Ramp" : ""))]],
+        [["No of tugs", esc(c.Tugs)], ["Line boats", yn(c.LineBoats)]], [["PNGPCL pilot", yn(c.Pilot)], ["Master exempt", yn(c.MasterExempt)]],
+        [["Bow thruster", yn(c.BowThruster)], ["Stern thruster", yn(c.SternThruster)]], [["Last port", esc(c.LastPort)], ["Next port", esc(c.NextPort)]]])}
+      <div class="ititle">CARGO INFORMATION</div>
+      ${kv([[["Discharge TEU / FEU", two(c.DischargeTEU, c.DischargeFEU)], ["Discharge B/B tons / liquids tons", two(c.DischargeBB, c.DischargeLiquidT)]],
+        [["Load TEU / FEU", two(c.LoadTEU, c.LoadFEU)], ["Load B/B tons / liquids tons", two(c.LoadBB, c.LoadLiquidT)]],
+        [["Oversize cargo", yn(c.OversizeCargo)], ["Stevedores", ynS("stevedores")]], [["Shore crane required", yn(c.ShoreCrane)], ["Dangerous goods on board", yn(c.DGOnBoard) + (RMCBill.yes(c.DGOnBoard) ? " (separate DG notification required)" : "")]]])}
+      <div class="ititle">GENERAL SERVICES REQUIRED</div>
+      ${kv([[["Bunkers required", ynS("bunkers")], ["Supplier", esc(c.BunkerSupplier)]], [["Water supply", ynS("water")], ["Supplier", esc(c.WaterSupplier)]],
+        [["Waste disposal", ynS("waste")], ["Domestic / international", esc(c.WasteType)]], [["Engine immobilisation", yn(c.EngineImmob)], ["Hot works", yn(c.HotWorks)]],
+        [["Mooring gang / security", `${ynS("mooring")} / ${ynS("security")}`], ["Other port services", esc(c.OtherServices)]]])}
+      <div class="small" style="margin-top:10px">The applicant acknowledges and agrees that: 1. It has the customer's authority to lodge this berth application and bind the customer to the terms and conditions herein.
+        2. The information is true and correct. 3. That upon lodgement the applicant agrees to the terms and conditions herein.<br><b>NOTE: Vessels that collide with the wharf structure and cause damage will be billed for damages caused.</b></div>
+      <div class="ititle">APPLICANT</div>
+      ${kv([[["Name of agency / vessel owner", esc(nameOf("clients", c.AgentRef) || nameOf("clients", c.OwnerRef))], ["Name of authorised person", esc(c.Applicant)]],
+        [["Phone no (day)", esc(c.ApplicantPhone)], ["Phone no (A/H)", esc(c.ApplicantPhoneAH)]], [["Signature of authorised person", ""], ["For and on behalf of vessel owner", esc(nameOf("clients", c.OwnerRef))]]])}
+    </div>`;
 }
 
 /* ---------------- Stevedore tally (RMC's Stevedoring Report Form), one per direction ---------------- */

@@ -294,7 +294,8 @@ const SCHEMA = {
   vessels: { label: "Vessel", list: "vessels", fields: [
     ["Title", "Vessel name", "text", null, { required: true }], ["IMO", "IMO number"], ["VesselType", "Type", "sel", ["Landing craft", "Barge", "Tug", "General cargo", "Tanker", "Other"]],
     ["OwnerRef", "Owner (bill vessel charges to)", "ref:clients"], ["LOA", "Length overall (m)", "num", null, { required: true }], ["Beam", "Beam (m)", "num"],
-    ["GRT", "GRT (t)", "num"], ["DWT", "SDWT (t)", "num"], ["Notes", "Notes", "note"]],
+    ["GRT", "GRT (t)", "num"], ["DWT", "SDWT (t)", "num"], ["BridgeToBow", "Bridge to bow (m)", "num"], ["PIClub", "P&I club"], ["HullUnderwriter", "Hull underwriter and location"],
+    ["Notes", "Notes", "note"]],
     cols: [["Title", "Vessel"], ["VesselType", "Type"], ["LOA", "LOA m", "num"], ["OwnerRef", "Owner", "ref:clients"]] },
   berths: { label: "Berthing point", list: "berths", fields: [
     ["Title", "Name", "text", null, { required: true }], ["BerthType", "Type", "sel", ["Wharf", "Ramp"]], ["MaxLOA", "Longest vessel (LOA m)", "num"], ["Active", "In use", "yn", null, { def: "Yes" }], ["Notes", "Notes", "note"]],

@@ -137,3 +137,12 @@ test("operational report: only delays marked chargeable are billed, as stevedore
   assert.equal(l[0].billTo, "own"); assert.equal(l[0].amount, 450); assert.deepEqual(l[0].refs, ["e1"]);
   assert.ok(r.warnings.some(w => /no finish time/.test(w)));
 });
+
+test("equipment docket: repair and breakdown hours are not charged", () => {
+  const r = B.callCharges(base({ call: { ...call, VesselInvoiceRef: "x" }, dockets: [
+    { ClientRef: "k1", Title: "DK1", EquipRef: "fork", StartAt: "2026-08-22 07:00", EndAt: "2026-08-22 15:00", RepairHours: 1, BreakdownHours: 1.25 }] }));
+  const l = r.lines.find(x => x.source === "docket");
+  assert.equal(l.qty, 6);                                   // 8 h less 2.25 h = 5.75 h -> 6 h in 30-minute blocks
+  assert.match(l.comment, /less 2.25 h repair/);
+  assert.equal(B.docketMinutes({ StartAt: "2026-08-22 07:00", EndAt: "2026-08-22 08:00", BreakdownHours: 3 }), 0);
+});

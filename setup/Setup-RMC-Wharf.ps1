@@ -152,9 +152,11 @@ Ensure-AppList "${Prefix}Cargo" "Manifest lines - containers and breakbulk on ea
     @("Qty","LengthM","WidthM","HeightM","M3","Kg","RT") @("Notes") `
     @("CallRef","ConsigneeRef","LaydownRef","MeasureRef")
 
-# Machinery dockets: start / stop on the load master's tablet, charged per 30 minutes
+# Machinery dockets (RMC Daily Plant & Equipment Docket): start / stop on the load master's tablet, charged per 30 minutes
+# less repair and breakdown hours; engine hours, fuel and checks as on the paper docket
 Ensure-AppList "${Prefix}Dockets" "Machinery dockets - equipment start and stop times per vessel call" "Docket no" `
-    @("RateCode","StartAt","EndAt","Standby","Operator","Activity","InvoiceRef","EnteredBy") @("SupplierCost","Qty") @("Notes") `
+    @("RateCode","StartAt","EndAt","Standby","Operator","Activity","InvoiceRef","EnteredBy","Project","PreHireCheck","OffHireCheck","LashingCheck","PickUp","DeliveryTo","Location","CompletedBy","CheckedBy") `
+    @("SupplierCost","Qty","EngineStart","EngineFinish","FuelLitres","RepairHours","BreakdownHours") @("Notes") `
     @("CallRef","EquipRef","BillToRef")
 
 # Timesheets: crew clock on / off (labour by trade) and stevedoring gang shifts. CallRef blank = yard time.

@@ -70,6 +70,8 @@ SharePoint**: only members of the *RMC Wharf Office* group have access to the si
    The **Operational report** buttons record the clerk's VOR as it happens: toolbox meeting, gear
    fitted / removed, first and last lift, lunch, holds, restows, berth shifts and delays (each one
    starts with suggested wording that can be changed).
+   Stopping a machine asks for the engine hours, fuel supplied, breakdown hours and the off-hire and
+   lashing checks. Each docket on the **Machinery dockets** tab prints as RMC's Daily Plant & Equipment Docket.
 5. **Operational report** tab: the vessel operational report (VOR) by day, the clerk in charge and the
    vessel master / client rep. **Print VOR** gives it in the layout of RMC's own VOR (D1 / D2 delays,
    berth information, pre-start meeting, operation information, stevedore delays and causes, signature
@@ -90,7 +92,7 @@ SharePoint**: only members of the *RMC Wharf Office* group have access to the si
 | Mooring gang | flat rate when ticked on the application |
 | Wharfage & handling | containers per box by size and FCL / MTY (DG 20ft has its own rate); breakbulk per revenue tonne = greater of m3 and tonnes, minimum 1; machinery / vehicles per RT; DG breakbulk + 20% |
 | Storage | **first 5 days free** from the day it arrives; then containers per day, breakbulk per m2 of footprint per day, heavy equipment per unit per day, DG per m2 per month, covered store per m2. Charged to the consignee, else the shipowner |
-| RMC machinery | **per 30-minute increment** from the docket's start and stop, minimum 1 hour, cranes 4 hours; standby 50% |
+| RMC machinery | **per 30-minute increment** from the docket's start and stop, less any repair and breakdown hours on the docket, minimum 1 hour, cranes 4 hours; standby 50% |
 | Subcontracted equipment | its pricebook rate, or the subcontractor's cost on the docket + markup |
 | Labour | hours per trade (rounded up to 30 minutes, minimum 1 hour); stevedoring gang shifts once per shift |
 | Delays (operational report) | a delay marked *charge the client*: hours (rounded up to 30 minutes, minimum 1 hour) x stevedores on standby (`STV-STANDBY`), to the shipowner unless another client is chosen |

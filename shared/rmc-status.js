@@ -85,6 +85,24 @@
     return out.join("\n");
   }
 
-  const api = { readiness, lineStatus, statusText, isLoadSide, atWharf, isReady };
+  /* Call checklist. call.Checklist is JSON { key: { by, at } } (or "n/a" in place of the object).
+     checks: [[key, label, "before"|"after"]]. now / eta: "YYYY-MM-DD HH:MM".
+     Returns the open items, and whether they need attention now:
+       before items are due once the ETA is within dueHours (default 24) or the vessel is in;
+       after items are due once the vessel has sailed. */
+  function checklist(call, checks, now, dueHours) {
+    let done = {};
+    try { done = typeof call.Checklist === "string" ? JSON.parse(call.Checklist || "{}") : (call.Checklist || {}); } catch { done = {}; }
+    const items = (checks || []).map(([key, label, when]) => ({ key, label, when, done: done[key] || null }));
+    const open = items.filter(i => !i.done);
+    const hrs = (a, b) => (Date.parse(String(a).replace(" ", "T")) - Date.parse(String(b).replace(" ", "T"))) / 3600000;
+    const arrived = !!call.ATA, sailed = !!call.ATD;
+    const etaHrs = call.ETA ? hrs(call.ETA, now) : null;
+    const beforeDue = arrived || (etaHrs != null && etaHrs <= (dueHours ?? 24));
+    const due = open.filter(i => i.when === "before" ? beforeDue : sailed);
+    return { items, open, due, done: items.length - open.length, total: items.length, etaHrs };
+  }
+
+  const api = { readiness, lineStatus, statusText, isLoadSide, atWharf, isReady, checklist };
   if (typeof module !== "undefined") module.exports = api; else root.RMCStatus = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -99,6 +99,23 @@ tomorrow's arrivals and planned loading. Both can be edited before copying.
 - *Note for the daily brief* on a call adds words such as "await NMSA dispensation".
 - Logic in `shared/rmc-brief.js` (tested in `tests/rmc-brief.test.js`).
 
+## Call checklist
+
+Each call has a checklist: berth application, manifest, pilot, NMSA,
+ETA to consignees, water/bunkers, stevedores and equipment before arrival;
+final manifest to the agent, equipment on/off-hire certificates and backload list
+after sailing. Tick an item (who and when is kept) or mark it "not needed".
+Items before arrival show as due from 24 hours before the ETA
+(`RMC_TABLET.CHECK_DUE_HOURS`), items after sailing once the vessel has gone,
+and the Today page lists everything due. The items are `CHOICES.CALL_CHECKS`
+in the config.
+
+## Not yet invoiced
+
+Quotes & invoices shows, per client and call, the charges not on an invoice
+yet (ex GST), vessels that have sailed first and oldest first, with the last
+invoice number issued and the next one, and drafts not issued yet.
+
 ## How a vessel call works
 
 1. **Berth application**: vessel, who pays the vessel charges (the shipowner or charterer),

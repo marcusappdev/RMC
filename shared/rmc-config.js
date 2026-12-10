@@ -94,6 +94,15 @@ const RMC_CHOICES = {
   CARGO_KINDS:    ["Container", "Breakbulk", "Machinery", "Vehicle", "Heavy lift", "Bulk / aggregate"],
   CARGO_STATES:   ["Expected", "On wharf", "Under crane", "Loaded", "Discharged", "Collected"],
   DIRECTIONS:     ["Discharge", "Load", "Backload"],
+  /* Call checklist: [key, label, "before" the vessel arrives | "after" it sails]. Admins can change the
+     wording here; a key once used should not be renamed (ticks are stored by key on the call). */
+  CALL_CHECKS: [
+    ["ba", "Berth application received and signed", "before"], ["manifest", "Manifest / load list received", "before"],
+    ["pilot", "Pilot booked", "before"], ["nmsa", "NMSA clearance / dispensation", "before"],
+    ["eta", "Consignees told the ETA", "before"], ["water", "Water / bunkers confirmed", "before"],
+    ["crew", "Stevedores and equipment booked", "before"],
+    ["final", "Final manifest sent to the agent", "after"], ["certs", "Equipment on-hire / off-hire certificates closed", "after"],
+    ["backload", "Backload list sent", "after"]],
   CONT_TYPES:     [["", "-"], ["GP", "GP general purpose"], ["HC", "HC high cube"], ["RF", "RF reefer"], ["TT", "TT tank"], ["ISO", "ISO tank"], ["OT", "OT open top"], ["FR", "FR flat rack"]],
   SHIFT_TYPES:    ["Normal", "After hours", "Saturday", "Saturday night", "Sunday", "Public holiday"],
   OPS_TYPES:      ["Cargo receivals", "Cargo collection", "Vessel loading", "Vessel discharge", "Backload", "Vessel operations", "Yard work", "Other"],
@@ -123,6 +132,7 @@ const RMC_CHOICES = {
 /* Load-master tablet: how long a device keeps a running timer without a stop
    before it asks (a forgotten timer). Hours. */
 /* STATUS_TITLE heads the cargo status text sent to the shipping lines' WhatsApp group */
-const RMC_TABLET = { TIMER_WARN_HOURS: 10, STATUS_TITLE: "Cargo at Kennedy Wharf" };
+const RMC_TABLET = { TIMER_WARN_HOURS: 10, STATUS_TITLE: "Cargo at Kennedy Wharf",
+  CHECK_DUE_HOURS: 24 };   // call checklist "before" items show as due this many hours before the ETA
 
 if (typeof module !== "undefined") module.exports = { RMC_TENANT, RMC_BRAND, RMC_ISSUER, RMC_RULES, RMC_ROLES, RMC_CHOICES, RMC_TABLET };

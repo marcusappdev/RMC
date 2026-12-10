@@ -45,6 +45,9 @@ PAGES[""] = { allowed: () => true, page: () => {
       ${canMoney() ? `<a class="kpi go" href="#/invoices" title="See what isn't invoiced yet"><b>${toBill.length}</b><span>Calls to invoice</span></a>` : ""}</div>
     <div class="card"><div class="bar"><h3>Vessels alongside and expected</h3><span class="grow"></span><button class="btn" id="briefAm">Morning brief</button><button class="btn" id="briefPm">Wharf ops today</button>${canOps() ? `<a class="btn primary" href="#/call/new">New berth application</a>` : ""}</div>
       ${callTable([...along, ...expected])}</div>
+    ${(() => { const due = checklistDue(); return due.length ? `<div class="card"><h3>Call checklist - still to do</h3><table><thead><tr><th>Vessel call</th><th>Arrives / sailed</th><th>Still to do</th></tr></thead><tbody>
+      ${due.map(({ c, k }) => `<tr class="go" data-href="#/call/${esc(c.ClientRef)}"><td>${esc(callName(c))}</td><td>${esc(c.ATD ? "sailed " + fmtDT(c.ATD) : c.ATA ? "in since " + fmtDT(c.ATA) : "ETA " + fmtDT(c.ETA))}</td>
+        <td>${k.due.map(i => tag(i.label, "bad")).join(" ")}</td></tr>`).join("")}</tbody></table></div>` : ""; })()}
     <div class="card"><h3>Cargo at or past its ${RULES.FREE_STORAGE_DAYS} free days</h3>
       ${late.length ? `<table><thead><tr><th>Cargo</th><th>Vessel call</th><th>Charged to</th><th>On wharf since</th><th class="num">Days</th><th>Free until</th></tr></thead><tbody>
         ${late.map(({ c, s }) => `<tr class="go" data-href="#/call/${esc(c.CallRef)}/manifest"><td>${esc(c.Title || c.Description)}</td><td>${esc(callName(callOf(c.CallRef)))}</td>
@@ -129,8 +132,9 @@ function callForm(c, head = "") {
     ${edit ? `<p><button class="btn primary">${c ? "Save changes" : "Save application"}</button>
       ${c && isAdmin() ? `<button type="button" class="btn danger" id="delCall">Delete call</button>` : ""}</p>` : ""}
     ${c ? `<p><a class="btn" href="#/call/${esc(c.ClientRef)}/bapprint">Print berth application</a></p>` : ""}</form></div>
-    ${c ? extrasCard(c) : ""}`);
+    ${c ? checklistCard(c) : ""}${c ? extrasCard(c) : ""}`);
   const form = $("#callForm");
+  if (c) wireChecklist(c);
   if (!edit) $$("#callForm input,#callForm select,#callForm textarea").forEach(el => el.disabled = true);
   const check = () => {
     const v = readFields(form, CALL_FIELDS), w = [];
@@ -174,6 +178,32 @@ function callForm(c, head = "") {
   wireExtras(c);
 }
 /* Other charges on the call: anything from the pricebook (crew transfers, after-hours attendance, cancellation ...) */
+/* ---------------- Call checklist: pilot, NMSA, berth application, ETA to consignees, final manifest ... ---------------- */
+const checksOf = c => RMCStatus.checklist(c, CHOICES.CALL_CHECKS, nowStamp(), RMC_TABLET.CHECK_DUE_HOURS);
+function checklistCard(c) {
+  const k = checksOf(c), edit = canOps() && c.CallStatus !== "Cancelled";
+  const row = i => { const v = i.done;
+    return `<label class="chk" style="display:block"><input type="checkbox" data-check="${esc(i.key)}" ${v ? "checked" : ""} ${edit ? "" : "disabled"}> ${esc(i.label)}
+      ${v === "n/a" ? tag("not needed", "") : v ? `<span class="small muted">${esc(String(v.by || "").split("@")[0])} ${esc(fmtDT(v.at))}</span>` : k.due.includes(i) ? tag("due", "bad") : ""}
+      ${!v && edit ? `<a href="#" class="small" data-na="${esc(i.key)}">not needed</a>` : ""}</label>`; };
+  return `<div class="card"><div class="bar"><h3>Call checklist</h3><span class="grow"></span>${tag(`${k.done} of ${k.total} done`, k.due.length ? "bad" : k.open.length ? "warn" : "ok")}</div>
+    <div class="grid2"><div><div class="subhead">Before the vessel arrives</div>${k.items.filter(i => i.when === "before").map(row).join("")}</div>
+    <div><div class="subhead">After it sails</div>${k.items.filter(i => i.when === "after").map(row).join("")}</div></div></div>`;
+}
+function wireChecklist(c) {
+  const put = async (key, val) => {
+    let d = {}; try { d = JSON.parse(callOf(c.ClientRef).Checklist || "{}"); } catch {}
+    if (val) d[key] = val; else delete d[key];
+    await save("calls", c.ClientRef, { Checklist: JSON.stringify(d) }, "Checklist"); route();
+  };
+  $$("[data-check]").forEach(b => b.onchange = () => put(b.dataset.check, b.checked ? { by: me(), at: nowStamp() } : null));
+  $$("[data-na]").forEach(a => a.onclick = e => { e.preventDefault(); put(a.dataset.na, "n/a"); });
+}
+/* Today: checklist items that need doing now */
+function checklistDue() {
+  return D.calls.filter(c => c.CallStatus !== "Cancelled" && c.CallStatus !== "Invoiced" && (!c.ATD || String(c.ATD).slice(0, 10) >= addDays(today(), -14)))
+    .map(c => ({ c, k: checksOf(c) })).filter(x => x.k.due.length);
+}
 function extrasCard(c) {
   let x = []; try { x = JSON.parse(c.Extras || "[]"); } catch {}
   return `<div class="card"><div class="bar"><h3>Other charges for this call</h3><span class="grow"></span>${canMoney() || canOps() ? `<button class="btn" id="addExtra">Add a charge</button>` : ""}</div>

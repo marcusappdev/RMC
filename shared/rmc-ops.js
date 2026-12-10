@@ -236,7 +236,7 @@ const CARGO_FIELDS = [
   ["CargoState", "Where it is", "sel", CHOICES.CARGO_STATES], ["Truck", "Client's truck (rego / driver)"],
   ["DateIn", "On the wharf from", "date"], ["DateOut", "Off the wharf (loaded / collected)", "date"],
   ["DDNo", "Delivery docket no"], ["ReceivedQty", "Pieces received", "num"], ["ReceivedBy", "Received / DD signed by"], ["ReceivedAt", "Received", "dt"],
-  ["ShortShipFrom", "Short-shipped from (earlier call)"],
+  ["ShortShipFrom", "Short-shipped from (earlier call)"], ["Fault", "Fault (e.g. reefer not cooling, leaking, damaged) - alerts the office"],
   ["ReceivalNote", "Condition / discrepancies on receival", "note"], ["Notes", "Notes", "note"]];
 function cargoFix(v) {
   if (v.CargoKind && v.CargoKind !== "Container") { v.ContType = ""; v.OOG = v.OOG === "Yes" ? "Yes" : "No"; }
@@ -345,7 +345,7 @@ const DOCKET_FIELDS = () => [
   ["StartAt", "Start", "dt", null, { required: true }], ["EndAt", "Stop", "dt"], ["Standby", `Standby / delayed (${RULES.STANDBY_EQUIP_PCT}% of the rate)`, "yn"],
   ["Activity", "What it did"], ["BillToRef", "Customer - charge to (blank = shipowner)", "ref:clients"], ["Project", "Project name / number"],
   ["EngineStart", "Engine hours (start)", "num"], ["EngineFinish", "Engine hours (finish)", "num"], ["FuelLitres", "Fuel supplied (litres)", "num"],
-  ["RepairHours", "Repair (hours, not charged)", "num"], ["BreakdownHours", "Breakdown (hours, not charged)", "num"],
+  ["RepairHours", "Repair (hours, not charged)", "num"], ["BreakdownHours", "Breakdown (hours, not charged)", "num"], ["Defect", "Defect / damage found (alerts the office)"],
   ["PreHireCheck", "Pre-hire check complete", "yn"], ["OffHireCheck", "Off-hire check complete", "yn"], ["LashingCheck", "Load out / in lashing check", "yn"],
   ["PickUp", "Pick-up from"], ["DeliveryTo", "Delivery to"], ["Location", "Location"],
   ["CompletedBy", "Completed by"], ["CheckedBy", "Checked by (OIC)"], ["SupplierCost", "Subcontractor's cost (cost-plus)", "num"],
@@ -684,6 +684,7 @@ async function loadGate(c) {
   if (r.ok || r.none || S.gateOk === c.ClientRef) return true;
   if (!(await ask(`Not all load cargo is at the wharf: ${r.ready} of ${r.total} in.\nStill to come: ${r.outstanding.map(x => x.Title).join(", ")}.\n\nThe wharf rule is all cargo in before loading starts. Start loading anyway? This is noted on the operational report.`, { title: "Cargo not all in", yes: "Load anyway" }))) return false;
   S.gateOk = c.ClientRef;
+  raiseAlert({ kind: "loadEarly", text: `${callName(c)}: loading started with ${r.ready} of ${r.total} load units at the wharf (still to come: ${r.outstanding.map(x => x.Title).join(", ")})`, key: `early:${c.ClientRef}`, callRef: c.ClientRef, link: `#/call/${c.ClientRef}/vor` });
   await save("events", null, { Kind: "Other", EventAt: nowStamp(), Chargeable: "No", CallRef: c.ClientRef, EnteredBy: me(),
     Title: `Loading started before all cargo was at the wharf (${r.ready} of ${r.total} in; still to come: ${r.outstanding.map(x => x.Title).join(", ")}).` }, "Noted on the report");
   return true;
@@ -794,6 +795,100 @@ async function carryIn(c) {
   toast(`${picked.length} unit${picked.length === 1 ? "" : "s"} added to ${c.Title}`); route();
 }
 
+/* ---------------- In-app alerts ----------------
+   Raised when something happens (a save, see SAVE_HOOKS) or when a condition is found by the
+   check that runs every POLL_SECONDS (cut-off, ready, short-shipped, storage, checklist).
+   Shown as banners at the top until someone clears them; the bell opens the history. */
+const AK = k => RMC_ALERTS.KINDS[k] || [k, "info", "Admin,Office"];
+const myAlerts = () => RMCAlerts.openFor(D.alerts || [], me(), S.role);
+async function raiseAlert(a) {
+  if (!a || !D.alerts || RMCAlerts.exists(D.alerts, a.key)) return;
+  const [, level, roles] = AK(a.kind);
+  await save("alerts", null, { Title: String(a.text).slice(0, 250), Body: a.text, Kind: a.kind, Level: level, ForRoles: a.roles || roles, ForUser: a.user || "",
+    Link: a.link || "", CallRef: a.callRef || "", DedupKey: a.key || "", RaisedBy: me(), RaisedAt: nowStamp(), AckBy: "", AckAt: "" }, "Alert: " + AK(a.kind)[0]);
+  refreshAlerts();
+}
+SAVE_HOOKS.push((k, before, row, label) => {
+  if (k === "alerts" || /^sample /.test(label) || S.busy) return;
+  const out = RMCAlerts.changes(k, before, row, { call: ref => callName(callOf(ref)), equip: ref => eqName(byRef("equipment", ref)) });
+  out.reduce((p, a) => p.then(() => raiseAlert(a)), Promise.resolve()).catch(e => console.warn("alert", e));
+});
+async function ackAlert(ref) {
+  await save("alerts", ref, { AckBy: me(), AckAt: nowStamp() }, "Alert cleared"); refreshAlerts(true);
+}
+let ALERT_SIG = "";
+function refreshAlerts(force) {
+  const sig = myAlerts().map(a => a.ClientRef).join(",");
+  if (!force && sig === ALERT_SIG) return;
+  ALERT_SIG = sig; renderWho(); route(true);
+}
+function bellHTML() {
+  const n = myAlerts().length;
+  return `<a class="bell ${n ? "on" : ""}" href="#/alerts" title="Alerts${n ? ": " + n + " to clear" : ""}">&#128276;${n ? `<b>${n}</b>` : ""}</a>`;
+}
+function alertBanners() {
+  if (!D.alerts || S.route === "alerts") return "";
+  const open = myAlerts(); if (!open.length) return "";
+  const one = a => { const [label, level] = AK(a.Kind);
+    return `<div class="banner alert lvl-${esc(a.Level || level)}"><span>&#128276; <b>${esc(label)}</b> · ${esc(a.Body || a.Title)} <span class="small">${esc(fmtDT(a.RaisedAt))}</span></span>
+      <span class="grow"></span>${a.Link ? `<a class="btn sm" href="${esc(a.Link)}">Open</a>` : ""}<button class="btn sm" data-ack="${esc(a.ClientRef)}">Clear</button></div>`; };
+  return open.slice(0, 4).map(one).join("") + (open.length > 4 ? `<div class="banner alert">&#128276; ${open.length - 4} more alert${open.length - 4 === 1 ? "" : "s"} · <a href="#/alerts">see them all</a></div>` : "");
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-ack]"); if (b) { e.preventDefault(); ackAlert(b.dataset.ack); return; }
+  const all = e.target.closest("[data-ackall]");
+  if (all) { e.preventDefault(); (async () => { S.busy = true; try { for (const a of myAlerts()) await save("alerts", a.ClientRef, { AckBy: me(), AckAt: nowStamp() }, "Alert cleared"); } finally { S.busy = false; } refreshAlerts(true); })(); }
+});
+PAGES.alerts = { allowed: () => true, page: () => {
+  const all = (D.alerts || []).filter(a => RMCAlerts.visible(a, me(), S.role)).sort((a, b) => String(b.RaisedAt || "").localeCompare(String(a.RaisedAt || "")));
+  const f = S.filter === "all" ? "all" : "open", rows = (f === "open" ? all.filter(a => !a.AckAt) : all).slice(0, 300);
+  page(`<div class="card"><div class="bar"><h3>Alerts</h3><span class="grow"></span>
+      <div class="chips">${[["open", "To clear"], ["all", "History"]].map(([k, l]) => `<span class="chip ${k === f ? "on" : ""}" data-af="${k}">${l}</span>`).join("")}</div>
+      ${f === "open" && rows.length > 1 ? `<button class="btn" data-ackall="1">Clear all</button>` : ""}</div>
+    <p class="small muted">Alerts go to the roles set in the config (RMC_ALERTS) and stay at the top of every page until someone clears them; who cleared each one, and when, is kept here.</p>
+    ${D.alerts ? "" : `<div class="banner err">The ${esc(LISTS.alerts)} list isn't on the SharePoint site yet. Run the set-up script.</div>`}
+    ${rows.length ? `<table><thead><tr><th>Raised</th><th>Alert</th><th>Message</th><th>Raised by</th><th>Cleared</th><th></th></tr></thead><tbody>
+      ${rows.map(a => { const [label, level] = AK(a.Kind); return `<tr><td class="nowrap">${esc(fmtDT(a.RaisedAt))}</td><td>${tag(label, { info: "info", ok: "ok", warn: "warn", bad: "bad" }[a.Level || level])}</td>
+        <td>${esc(a.Body || a.Title)}${a.Link ? ` <a href="${esc(a.Link)}">open</a>` : ""}</td><td class="small">${esc(String(a.RaisedBy || "").split("@")[0])}</td>
+        <td class="small">${a.AckAt ? `${esc(String(a.AckBy || "").split("@")[0])} ${esc(fmtDT(a.AckAt))}` : ""}</td>
+        <td>${a.AckAt ? "" : `<button class="btn sm" data-ack="${esc(a.ClientRef)}">Clear</button>`}</td></tr>`; }).join("")}</tbody></table>`
+      : `<div class="empty">${f === "open" ? "Nothing to clear." : "No alerts yet."}</div>`}</div>`);
+  $$("[data-af]").forEach(c => c.onclick = () => { S.filter = c.dataset.af; route(); });
+} };
+/* Every POLL_SECONDS while the app is open: fresh alerts, calls and cargo from SharePoint,
+   then the time-based checks (only for staff who work the wharf, so Viewers raise nothing). */
+let ALERT_T = null, POLLING = false;
+function startAlerts() {
+  clearInterval(ALERT_T);
+  ALERT_T = setInterval(() => { if (!document.hidden) pollAlerts(); }, (RMC_ALERTS.POLL_SECONDS || 60) * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pollAlerts(); });
+  setTimeout(pollAlerts, 3000);
+}
+async function pollAlerts() {
+  if (POLLING || S.busy) return; POLLING = true;
+  try {
+    if (online()) {
+      for (const k of ["alerts", "calls", "cargo"]) {
+        try { D[k] = await listItems(LISTS[k]); }
+        catch (e) { if (k === "alerts" && !isNetErr(e) && isMissingList(e)) D.alerts = null; else if (!isNetErr(e)) console.warn("alerts poll", e); }
+      }
+      await applyQueue();
+    }
+    if (canOps() && D.alerts) await checkConditions();
+  } finally { POLLING = false; }
+  refreshAlerts();
+}
+async function checkConditions() {
+  const t = today(), dueRefs = new Map(checklistDue().map(x => [x.c.ClientRef, x.k.due]));     // same window as the Today list
+  const calls = D.calls.filter(c => !["Cancelled", "Invoiced"].includes(c.CallStatus)).map(c => {
+    const rows = callCargo(c);
+    return { ref: c.ClientRef, name: callName(c), open: OPEN_CALL(c) && !c.ATD, cutoff: c.CargoCutoff || "", ready: RMCStatus.readiness(rows),
+      left: c.ATD && String(c.ATD).slice(0, 10) >= addDays(t, -7) ? rows.filter(x => RMCStatus.isLoadSide(x) && RMCStatus.atWharf(x)).map(x => x.Title) : [],
+      pastFree: rows.filter(x => onWharf(x) && freeInfo(x).chargeable > 0).length, due: (dueRefs.get(c.ClientRef) || []).map(i => i.label) };
+  });
+  for (const a of RMCAlerts.conditions(calls, nowStamp())) await raiseAlert(a);
+}
+
 /* ---------------- Cargo & laydown ---------------- */
 PAGES.cargo = { allowed: () => true, page: () => {
   const f = S.filter && D.laydowns.some(l => l.ClientRef === S.filter) ? S.filter : "";
@@ -874,7 +969,7 @@ PAGES.tablet = { allowed: canOps, page: () => {
     const k = byRef("dockets", b.dataset.stop);
     const v = await formDialog("Stop " + (byRef("equipment", k.EquipRef)?.Title || ""), [["EndAt", "Stopped", "dt"], ["Operator", "Operator / driver"], ["Activity", "What it did"], ["BillToRef", "Charge to (blank = shipowner)", "ref:clients"],
       ["EngineStart", "Engine hours (start)", "num"], ["EngineFinish", "Engine hours (finish)", "num"], ["FuelLitres", "Fuel supplied (litres)", "num"],
-      ["BreakdownHours", "Breakdown / repair (hours, not charged)", "num"], ["OffHireCheck", "Off-hire check complete", "yn"], ["LashingCheck", "Lashing check", "yn"]],
+      ["BreakdownHours", "Breakdown / repair (hours, not charged)", "num"], ["Defect", "Defect / damage found (alerts the office)"], ["OffHireCheck", "Off-hire check complete", "yn"], ["LashingCheck", "Lashing check", "yn"]],
       { ...k, EndAt: nowStamp() }, { ok: "Stop" });
     if (!v) return; await save("dockets", k.ClientRef, v, "Docket stopped"); route();
   });

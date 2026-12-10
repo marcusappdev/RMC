@@ -7,7 +7,7 @@
 #    2. Creates the set-up lists:  RMC_Staff, RMC_Clients, RMC_Vessels, RMC_Berths,
 #       RMC_Laydowns, RMC_Equipment, RMC_Rates, RMC_ClientRates, RMC_Settings
 #    3. Creates the operations lists:  RMC_Calls, RMC_Cargo, RMC_Dockets, RMC_Timesheets,
-#       RMC_Provisions, RMC_OpsLog, RMC_Invoices, RMC_Activity
+#       RMC_Provisions, RMC_OpsLog, RMC_Invoices, RMC_Activity, RMC_Alerts
 #    4. Creates the library RMC_Documents (berth applications, manifests, photos)
 #    5. Creates the SharePoint group "RMC Wharf Office" with Edit rights and adds you
 #    No other site, list or group is touched.
@@ -150,14 +150,14 @@ Ensure-AppList "${Prefix}Calls" "Vessel calls - berth applications, berth and la
 # Manifest lines: containers and breakbulk, with dimensions, consignee, laydown and dates on / off the wharf.
 # MeasureRef, PhotoFile, Lat, Lng come from the RMC Cargo Measure phone app's CSV.
 Ensure-AppList "${Prefix}Cargo" "Manifest lines - containers and breakbulk on each vessel call, and on the laydown" "Marks / container no" `
-    @("Description","Direction","CargoKind","Size","Box","DG","Oversize","CargoState","Truck","DateIn","DateOut","Source","RecordRef","MeasuredAt","PhotoFile","Lat","Lng","GpsAccuracy","HandlingInvoiceRef","StorageBilledTo","NoHandling","DDNo","ReceivedBy","ReceivedAt","DDPhoto","ContType","OOG","TalliedAt","TalliedBy","ShortShipFrom","ShortShipRef") `
+    @("Description","Direction","CargoKind","Size","Box","DG","Oversize","CargoState","Truck","DateIn","DateOut","Source","RecordRef","MeasuredAt","PhotoFile","Lat","Lng","GpsAccuracy","HandlingInvoiceRef","StorageBilledTo","NoHandling","DDNo","ReceivedBy","ReceivedAt","DDPhoto","ContType","OOG","TalliedAt","TalliedBy","ShortShipFrom","ShortShipRef","Fault") `
     @("Qty","LengthM","WidthM","HeightM","M3","Kg","RT","ReceivedQty") @("Notes","ReceivalNote") `
     @("CallRef","ConsigneeRef","LaydownRef","MeasureRef")
 
 # Machinery dockets (RMC Daily Plant & Equipment Docket): start / stop on the load master's tablet, charged per 30 minutes
 # less repair and breakdown hours; engine hours, fuel and checks as on the paper docket
 Ensure-AppList "${Prefix}Dockets" "Machinery dockets - equipment start and stop times per vessel call" "Docket no" `
-    @("RateCode","StartAt","EndAt","Standby","Operator","Activity","InvoiceRef","EnteredBy","Project","PreHireCheck","OffHireCheck","LashingCheck","PickUp","DeliveryTo","Location","CompletedBy","CheckedBy") `
+    @("RateCode","StartAt","EndAt","Standby","Operator","Activity","InvoiceRef","EnteredBy","Project","PreHireCheck","OffHireCheck","LashingCheck","PickUp","DeliveryTo","Location","CompletedBy","CheckedBy","Defect") `
     @("SupplierCost","Qty","EngineStart","EngineFinish","FuelLitres","RepairHours","BreakdownHours") @("Notes") `
     @("CallRef","EquipRef","BillToRef")
 
@@ -186,6 +186,9 @@ Ensure-AppList "${Prefix}Invoices" "Quotations and tax invoices (RMC Wharf app)"
 
 Ensure-AppList "${Prefix}Activity" "Activity log - berth applications, invoices, pricebook imports" "Action" `
     @("ActivityBy") @() @("Details") @("ActivityAt","CallRef")
+
+Ensure-AppList "${Prefix}Alerts" "In-app alerts - shown at the top of the app until cleared (who cleared it and when is kept)" "Alert" `
+    @("Kind","Level","ForRoles","ForUser","Link","RaisedBy","RaisedAt","AckBy","AckAt") @() @("Body") @("CallRef","DedupKey")
 
 # ---------------------------------------------------------------------
 Pause-Step "STEP 4 of 5 - Create the library ${Prefix}Documents"

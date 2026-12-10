@@ -116,6 +116,23 @@ Quotes & invoices shows, per client and call, the charges not on an invoice
 yet (ex GST), vessels that have sailed first and oldest first, with the last
 invoice number issued and the next one, and drafts not issued yet.
 
+## In-app alerts
+
+Alerts sit at the top of every page, for the roles they're meant for, until
+someone clears them (one clear clears it for everyone; who cleared it and when
+is kept). The bell in the header shows how many are waiting and opens the history.
+They are stored in the `RMC_Alerts` list, so everyone sees the same ones.
+
+Raised when something is saved: vessel arrived, ramped / shifted (operational
+report "Berth shift"), departed; chargeable delay or equipment started on
+standby; equipment breakdown hours or a defect; a cargo fault (e.g. reefer
+leaking); loading started before all cargo was in. Raised by the check that
+runs every minute in any open app (Admin, Office, Load master): cut-off passed
+with cargo still to come; all load cargo in, ready to load; vessel sailed with
+load cargo on the wharf; cargo past the free storage days; call checklist items
+due. Each is raised once (`DedupKey`). Kinds, levels and which roles see them
+are `RMC_ALERTS` in the config. Teams / SMS / web push could be added later.
+
 ## How a vessel call works
 
 1. **Berth application**: vessel, who pays the vessel charges (the shipowner or charterer),

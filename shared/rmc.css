@@ -209,3 +209,12 @@ body.tablet main{max-width:1100px}
 .nowrap{white-space:nowrap}
 #askB{white-space:pre-line}
 a.kpi{display:block;text-decoration:none;color:inherit}
+
+/* in-app alerts */
+.banner.alert{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-left:5px solid var(--info);background:var(--info-bg);color:var(--ink,#123)}
+.banner.alert.lvl-ok{border-left-color:var(--ok,#1a7f4b)}.banner.alert.lvl-warn{border-left-color:var(--warn);background:var(--warn-bg)}
+.banner.alert.lvl-bad{border-left-color:var(--bad);background:var(--bad-bg)}
+.banner.alert .grow{flex:1}
+.bell{position:relative;text-decoration:none;font-size:20px;line-height:1;margin-right:4px;filter:grayscale(1);opacity:.6}
+.bell.on{filter:none;opacity:1}
+.bell b{position:absolute;top:-7px;right:-10px;background:var(--bad);color:#fff;border-radius:9px;font-size:11px;padding:1px 6px;font-style:normal}

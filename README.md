@@ -113,6 +113,11 @@ invoice. Tick boxes leave parts out.
 | Other | anything from the pricebook added on the call (after-hours attendance, waiting, crew transfers, cancellation, inspections) |
 | Wharf minimum | the shipowner's charges are topped up to the wharf usage minimum |
 
+**More specific items**: when the pricebook has a rate for them, a separate load or discharge rate
+(`LD-20FCL-LOAD` / `LD-20FCL-DIS`, and the same for any handling code), ISO and tank containers (`LD-ISO`)
+and aggregates (`LD-AGG`) are used instead of the general item. The shore ramp is charged per hour when
+`BERTH-RAMP` has the basis `hour`, otherwise per LOA metre per hour.
+
 **Discounts**: a client's special rate for an item wins; then a discount on that item; then the
 client's discount on all rates. The invoice shows the discounted unit rate.
 

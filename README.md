@@ -92,6 +92,10 @@ SharePoint**: only members of the *RMC Wharf Office* group have access to the si
    the last number entered under Settings). **Print / PDF** uses the layout of RMC's own tax invoices.
    Quotations (`RMCQ####`) are typed from the pricebook and turn into a draft invoice in one click.
 
+**Billing pack** (button on every call): the berth application, finalised manifest, vessel operational
+report, stevedoring tally and equipment dockets printed together, each on its own page, to go with the
+invoice. Tick boxes leave parts out.
+
 ## Charge rules (`shared/rmc-billing.js`, settings in `RMC_RULES`)
 
 | Charge | How it's worked out |

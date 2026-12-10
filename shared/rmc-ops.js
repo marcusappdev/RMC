@@ -103,10 +103,11 @@ PAGES.call = { allowed: () => true, page: () => {
   const c = callOf(S.param); if (!c) { page(`<div class="card empty">That vessel call isn't here (it may have been deleted).</div>`); return; }
   const tabs = CALL_TABS.filter(t => !t[2] || t[2]());
   const head = `<div class="bar"><h2>${esc(c.Title)} · ${esc(vesselOf(c)?.Title || "")}</h2> ${tag(c.CallStatus || "Applied")}<span class="grow"></span>
+      <a class="btn" href="#/call/${esc(c.ClientRef)}/pack">Billing pack</a>
       ${canOps() && ACTIVE_CALL(c) ? `<a class="btn" href="#/tablet/${esc(c.ClientRef)}">Open on the tablet</a>` : ""}</div>
     <div class="tabs">${tabs.map(([k, l]) => `<a href="#/call/${esc(c.ClientRef)}${k ? "/" + k : ""}" class="${(S.sub || "") === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
   const tab = { "": () => callForm(c, head), manifest: () => manifestTab(c, head), dockets: () => docketsTab(c, head), labour: () => labourTab(c, head),
-    provisions: () => provisionsTab(c, head), charges: () => chargesTab(c, head), vor: () => vorTab(c, head), vorprint: () => vorPrint(c), bapprint: () => berthAppPrint(c),
+    provisions: () => provisionsTab(c, head), charges: () => chargesTab(c, head), vor: () => vorTab(c, head), vorprint: () => vorPrint(c), bapprint: () => berthAppPrint(c), pack: () => billingPack(c),
     tallyDischarge: () => tallyPrint(c, "Discharge"), tallyLoad: () => tallyPrint(c, "Load") }[S.sub || ""];
   (tab || (() => callForm(c, head)))();
 } };
@@ -337,6 +338,9 @@ async function editDocket(k, c) {
 /* ---------------- Daily plant & equipment docket (printout) ---------------- */
 PAGES.docket = { allowed: () => true, page: () => {
   const k = byRef("dockets", S.param); if (!k) { page(`<div class="card empty">That docket isn't here.</div>`); return; }
+  docketPrint(k);
+} };
+function docketPrint(k) {
   const c = callOf(k.CallRef), eq = byRef("equipment", k.EquipRef) || {}, cust = nameOf("clients", k.BillToRef || c?.OwnerRef);
   const types = ["Truck", "Excavator", "Telehandler", "Forklift", "Crane"], et = String(eq.EquipType || "");
   const tick = on => `<span class="tick">${on ? "&#10003;" : ""}</span>`;
@@ -365,7 +369,7 @@ PAGES.docket = { allowed: () => true, page: () => {
         <tr><td><b>Checked by (OIC)</b></td><td>${esc(k.CheckedBy)}</td><td></td><td></td></tr></tbody></table>
       <div class="small" style="text-align:center;margin-top:14px">RMC PNG LTD · Terms and conditions of hire as printed on RMC's docket</div>
     </div>`;
-} };
+}
 const TS_FIELDS = () => [
   ["StaffName", "Name", "sel", () => [["", "—"], ...D.staff.filter(s => s.StaffStatus !== "Left").map(s => [s.Title, s.Title]), ["Stevedore gang", "Stevedore gang (shift)"]], { required: true }],
   ["RateCode", "Trade or shift (pricebook)", "code", r => /^(LAB|STV)-/.test(r.Title), { required: true }],
@@ -413,6 +417,43 @@ async function editProvision(p, c) {
   if (!p) { v.CallRef = c.ClientRef; v.EnteredBy = me(); }
   v.Title = v.Kind;
   await save("provisions", p?.ClientRef, v, `${v.Kind} ${v.Qty}`); route();
+}
+
+/* ---------------- Billing pack: everything the office needs to invoice the call, printed together ----------------
+   (the GM's step 8: berth application, finalised manifest, VOR, stevedoring tally, equipment dockets) */
+const PACK_PARTS = [["bap", "Berth application"], ["manifest", "Finalised manifest"], ["vor", "Vessel operational report"], ["tally", "Stevedoring tally"], ["dockets", "Equipment dockets"]];
+function billingPack(c) {
+  const skip = S.packSkip ||= new Set();
+  const grab = fn => { fn(); return $("#main .inv")?.outerHTML || ""; };
+  const parts = [], dks = D.dockets.filter(k => k.CallRef === c.ClientRef).sort((a, b) => String(a.StartAt).localeCompare(String(b.StartAt)));
+  if (!skip.has("bap")) parts.push(grab(() => berthAppPrint(c)));
+  if (!skip.has("manifest")) parts.push(manifestPrint(c));
+  if (!skip.has("vor")) parts.push(grab(() => vorPrint(c)));
+  if (!skip.has("tally")) for (const d of ["Discharge", "Load"]) if (D.cargo.some(x => x.CallRef === c.ClientRef && tallyDir(x) === d)) parts.push(grab(() => tallyPrint(c, d)));
+  if (!skip.has("dockets")) for (const k of dks) parts.push(grab(() => docketPrint(k)));
+  const open = dks.filter(k => !k.EndAt).length + D.events.filter(e => e.CallRef === c.ClientRef && VOR[e.Kind]?.timed && !e.EndAt).length;
+  $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="#/call/${esc(c.ClientRef)}">Back</a><button class="btn primary" onclick="print()">Print / save as PDF</button>
+      ${PACK_PARTS.map(([k, l]) => `<label class="chk"><input type="checkbox" data-part="${k}" ${skip.has(k) ? "" : "checked"}> ${l}</label>`).join("")}</div>
+    ${open ? `<div class="banner noprint">${open} docket(s) or report entries are not finished yet.</div>` : ""}
+    <div class="pack">${parts.join("") || `<div class="card empty">Choose what goes in the pack.</div>`}</div>`;
+  $$("[data-part]").forEach(cb => cb.onchange = () => { cb.checked ? skip.delete(cb.dataset.part) : skip.add(cb.dataset.part); billingPack(c); });
+}
+function manifestPrint(c) {
+  const rows = D.cargo.filter(x => x.CallRef === c.ClientRef).sort((a, b) => String(a.Direction).localeCompare(String(b.Direction)) || String(a.CargoKind).localeCompare(String(b.CargoKind)));
+  const n = RMCBill.num, ves = vesselOf(c);
+  const box = rows.filter(x => x.CargoKind === "Container"), bb = rows.filter(x => x.CargoKind !== "Container");
+  return `<div class="inv tally">
+    <div class="ihead"><div><img class="ilogo" src="assets/rmcpkw-logo.png" alt=""><h1>${esc(RMC_ISSUER.NAME)}</h1></div><div class="title">FINALISED MANIFEST<div style="font-size:13px;font-weight:400;letter-spacing:0">${esc(c.Title)}</div></div></div>
+    <div class="iblocks"><div class="kv"><div>Vessel / voyage:</div><div>${esc(ves?.Title || "")}${c.Voyage ? " / " + esc(c.Voyage) : ""}</div><div>Shipowner:</div><div>${esc(nameOf("clients", c.OwnerRef))}</div></div>
+      <div class="kv"><div>Arrived:</div><div>${esc(fmtDT(c.ATA || c.ETA))}</div><div>Departed:</div><div>${esc(fmtDT(c.ATD || c.ETD))}</div></div></div>
+    <table class="vt"><thead><tr><th>#</th><th>Marks / container</th><th>Description</th><th>Dir</th><th>Kind</th><th class="num">Qty</th><th class="num">m3</th><th class="num">t</th><th class="num">RT</th><th>Consignee / charged to</th><th>On / off wharf</th><th>DD / tally</th></tr></thead><tbody>
+      ${rows.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.Title)}${RMCBill.yes(x.DG) ? " (DG)" : ""}</td><td>${esc(x.Description)}</td><td>${esc(x.Direction)}</td>
+        <td>${esc(x.CargoKind)}${x.CargoKind === "Container" ? ` ${esc(x.Size || "")} ${esc(x.ContType || "")} ${esc(x.Box || "")}` : ""}</td><td class="num">${esc(x.ReceivedQty ?? x.Qty ?? "")}</td>
+        <td class="num">${n(x.M3) ? n(x.M3).toFixed(2) : ""}</td><td class="num">${n(x.Kg) ? (n(x.Kg) / 1000).toFixed(2) : ""}</td><td class="num">${x.CargoKind === "Container" ? "" : RMCBill.revenueTonnes(x).toFixed(2)}</td>
+        <td>${esc(nameOf("clients", x.ConsigneeRef) || nameOf("clients", c.OwnerRef))}</td><td>${esc(fmtDate(x.DateIn))}${x.DateOut ? " - " + esc(fmtDate(x.DateOut)) : ""}</td>
+        <td>${x.DDNo ? "DD " + esc(x.DDNo) : ""}${x.TalliedAt ? (x.DDNo ? " · " : "") + "tallied " + esc(fmtDT(x.TalliedAt)) : ""}</td></tr>`).join("") || `<tr><td colspan="12">No cargo</td></tr>`}</tbody></table>
+    <div class="small" style="margin-top:8px">${box.reduce((s, x) => s + (n(x.Qty) || 1), 0)} containers · ${bb.length} break bulk lines, ${bb.reduce((s, x) => s + RMCBill.revenueTonnes(x), 0).toFixed(2)} revenue tonnes</div>
+  </div>`;
 }
 
 /* ---------------- Berth application and final arrival notice (printout, for signing) ---------------- */

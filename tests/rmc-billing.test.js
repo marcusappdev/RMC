@@ -146,3 +146,25 @@ test("equipment docket: repair and breakdown hours are not charged", () => {
   assert.match(l.comment, /less 2.25 h repair/);
   assert.equal(B.docketMinutes({ StartAt: "2026-08-22 07:00", EndAt: "2026-08-22 08:00", BreakdownHours: 3 }), 0);
 });
+
+test("separate load / discharge rates, ISO tanks and aggregates are used only when the pricebook has them", () => {
+  const r0 = { Title: "x", Description: "d", Unit: "u", Category: "t" };
+  const more = { ...rates, "LD-20FCL-DIS": { ...r0, Title: "LD-20FCL-DIS", Basis: "each", Rate: 300 }, "LD-ISO": { ...r0, Title: "LD-ISO", Basis: "each", Rate: 500 },
+    "LD-AGG": { ...r0, Title: "LD-AGG", Basis: "rt", Rate: 9 }, "LD-20FCL-LOAD": { ...r0, Title: "LD-20FCL-LOAD", Basis: "each", Rate: null } };
+  const box = (dir, extra = {}) => ({ CargoKind: "Container", Size: "20", Box: "FCL", Direction: dir, ...extra });
+  assert.equal(B.handlingCodeFor(box("Discharge"), more), "LD-20FCL-DIS");
+  assert.equal(B.handlingCodeFor(box("Load"), more), "LD-20FCL");             // LOAD row has no rate: the tariff rate
+  assert.equal(B.handlingCodeFor(box("Load", { ContType: "ISO" }), more), "LD-ISO");
+  assert.equal(B.handlingCodeFor({ CargoKind: "Bulk / aggregate", Direction: "Load" }, more), "LD-AGG");
+  assert.equal(B.handlingCodeFor(box("Discharge"), rates), "LD-20FCL");        // nothing extra priced: unchanged
+  const r = B.callCharges(base({ rates: more, call: { ...call, VesselInvoiceRef: "x" }, cargo: [
+    { ClientRef: "a", Title: "ABCU 1234567", ...box("Discharge"), Qty: 1, CargoState: "On wharf" }] }));
+  assert.equal(r.lines.find(l => l.source === "cargo").amount, 300);
+});
+
+test("shore ramp charged per hour when the pricebook says so", () => {
+  const more = { ...rates, "BERTH-RAMP": { Title: "BERTH-RAMP", Description: "Shore ramp", Unit: "hour", Basis: "hour", Rate: 20, Category: "t" } };
+  const r = B.callCharges(base({ rates: more, berth: { BerthType: "Ramp" }, call: { ...call, ATA: "2026-08-22 08:00", ATD: "2026-08-22 18:00" } }));
+  const l = r.lines.find(x => x.code === "BERTH-RAMP");
+  assert.equal(l.qty, 10); assert.equal(l.amount, 200);
+});

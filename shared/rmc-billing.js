@@ -136,6 +136,16 @@
     if (k === "Machinery" || k === "Vehicle") return "LD-MACH";
     return yes(c.Oversize) ? "LD-BB-OVERSIZE" : "LD-BB";
   }
+  /* A more specific pricebook item wins when RMC has priced it: ISO / tank containers (LD-ISO),
+     aggregates (LD-AGG), then a separate load or discharge rate (code-LOAD / code-DIS, e.g. LD-20FCL-DIS). */
+  function handlingCodeFor(c, rates) {
+    const priced = k => rates?.[k] && rates[k].Active !== "No" && (num(rates[k].Rate) > 0 || rates[k].Basis === "costplus");
+    let code = handlingCode(c);
+    if (kindOf(c) === "Container" && /^(ISO|TT)$/i.test(c.ContType || "") && priced("LD-ISO")) code = "LD-ISO";
+    if (/aggregate|bulk \//i.test(c.CargoKind || "") && priced("LD-AGG")) code = "LD-AGG";
+    const dir = c.Direction === "Discharge" ? "-DIS" : c.Direction ? "-LOAD" : "";
+    return dir && priced(code + dir) ? code + dir : code;
+  }
   function storageCode(c, laydown) {
     const k = kindOf(c);
     if (yes(c.DG) || laydown?.AreaType === "DG") return "ST-DG";
@@ -166,7 +176,8 @@
       if (arr && dep && loa) {
         const hours = Math.max(Math.ceil(mins / 60), R.BERTH_MIN_HOURS);
         const code = d.berth?.BerthType === "Ramp" ? "BERTH-RAMP" : "BERTH-WHARF";
-        add(line(ctx, owner, code, loa * hours, { source: "call", comment: `LOA ${loa} m x ${hours} h (${call.ATA ? "arrived" : "ETA"} ${fmtDT(arr)}, ${call.ATD ? "departed" : call.ATA ? "still alongside" : "ETD"} ${fmtDT(dep)})` }));
+        if (d.rates[code]?.Basis === "hour") add(line(ctx, owner, code, hours, { source: "call", comment: `${hours} h (${call.ATA ? "arrived" : "ETA"} ${fmtDT(arr)}, ${call.ATD ? "departed" : call.ATA ? "still alongside" : "ETD"} ${fmtDT(dep)})` }));
+        else add(line(ctx, owner, code, loa * hours, { source: "call", comment: `LOA ${loa} m x ${hours} h (${call.ATA ? "arrived" : "ETA"} ${fmtDT(arr)}, ${call.ATD ? "departed" : call.ATA ? "still alongside" : "ETD"} ${fmtDT(dep)})` }));
         const svc = services(call);
         if (svc.security !== false) add(line(ctx, owner, "STV-SECURITY", Math.max(1, Math.ceil(hours / 24)), { source: "call", comment: "Per vessel per 24 h day" }));
         if (svc.mooring) add(line(ctx, owner, "STV-MOORING", num(svc.mooring) > 1 ? num(svc.mooring) : 1, { source: "call" }));
@@ -180,9 +191,9 @@
     for (const c of d.cargo || []) {
       const billTo = c.ConsigneeRef || owner;
       if (!c.HandlingInvoiceRef && c.CargoState !== "Expected" && !yes(c.NoHandling)) {
-        const code = handlingCode(c), k = kindOf(c);
+        const code = handlingCodeFor(c, d.rates), k = kindOf(c);
         const qty = k === "Container" ? (num(c.Qty) || 1) : k === "Heavy lift" ? Math.max(num(c.Kg) / 1000, 1) : revenueTonnes(c);
-        const dgBB = yes(c.DG) && (code === "LD-BB" || code === "LD-MACH");
+        const dgBB = yes(c.DG) && /^LD-(BB|MACH)\b/.test(code);
         const key = [billTo, code, c.Direction || "", dgBB].join("|");
         const g = grouped.get(key) || { billTo, code, qty: 0, dir: c.Direction || "", dg: dgBB, marks: [], refs: [] };
         g.qty += qty; if (c.Title) g.marks.push(c.Title); g.refs.push(c.ClientRef); grouped.set(key, g);
@@ -296,6 +307,6 @@
   }
 
   const api = { num, toea, kina, r2, yes, stamp, minutesBetween, fmtDT, revenueTonnes, footprint, equipmentHours, labourHours, equipmentDays,
-    storageDays, docketMinutes, rateFor, line, handlingCode, storageCode, callCharges, totals, nextNumber, provisionCode, RULES: R };
+    storageDays, docketMinutes, rateFor, line, handlingCode, handlingCodeFor, storageCode, callCharges, totals, nextNumber, provisionCode, RULES: R };
   if (typeof module !== "undefined") module.exports = api; else root.RMCBill = api;
 })(typeof window !== "undefined" ? window : globalThis);

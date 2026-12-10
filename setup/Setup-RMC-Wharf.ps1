@@ -113,7 +113,7 @@ Ensure-AppList "${Prefix}Clients" "Shipowners, charterers, agents and consignees
     @("ClientType","Contact","Email","Phone","TIN") @("PaymentDays","DiscountPct") @("Address","Notes") @()
 
 Ensure-AppList "${Prefix}Vessels" "Vessels that call at the wharf (mostly landing craft)" "Vessel name" `
-    @("IMO","VesselType") @("LOA","Beam","GRT","DWT") @("Notes") @("OwnerRef")
+    @("IMO","VesselType","PIClub","HullUnderwriter") @("LOA","Beam","GRT","DWT","BridgeToBow") @("Notes") @("OwnerRef")
 
 Ensure-AppList "${Prefix}Berths" "Berthing points (wharf faces and the RORO ramp)" "Berth" `
     @("BerthType","Active") @("MaxLOA") @("Notes") @()
@@ -141,8 +141,10 @@ Pause-Step "STEP 3 of 5 - Create the operations lists (calls, cargo, dockets, ti
 
 # Vessel calls: berth application -> allocation -> arrival / departure. Services and Extras are JSON.
 Ensure-AppList "${Prefix}Calls" "Vessel calls - berth applications, berth and laydown allocation, arrival and departure" "Call no" `
-    @("Applicant","ApplicantPhone","Purpose","CallStatus","ETA","ETD","ATA","ATD","LastPort","NextPort","DGOnBoard","ShoreCrane","VesselInvoiceRef","Voyage","VORClerk","VORRep") `
-    @("LOA","DischargeTEU","LoadTEU","DischargeBB","LoadBB") @("Services","Extras","Notes") `
+    @("Applicant","ApplicantPhone","Purpose","CallStatus","ETA","ETD","ATA","ATD","LastPort","NextPort","DGOnBoard","ShoreCrane","VesselInvoiceRef","Voyage","VORClerk","VORRep",
+      "ApplicantPhoneAH","SecurityOfficer","SecurityPhone","SecurityLevel","GasFree","InertGas","InertGasOK","BerthSide","LineBoats","Pilot","MasterExempt",
+      "BowThruster","SternThruster","OversizeCargo","BunkerSupplier","WaterSupplier","WasteType","EngineImmob","HotWorks","OtherServices","TermsAgreed") `
+    @("LOA","DischargeTEU","LoadTEU","DischargeBB","LoadBB","DischargeFEU","LoadFEU","DischargeLiquidT","LoadLiquidT","Tugs") @("Services","Extras","Notes") `
     @("VesselRef","OwnerRef","AgentRef","BerthRef","LaydownRef")
 
 # Manifest lines: containers and breakbulk, with dimensions, consignee, laydown and dates on / off the wharf.

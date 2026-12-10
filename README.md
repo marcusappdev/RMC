@@ -57,6 +57,8 @@ SharePoint**: only members of the *RMC Wharf Office* group have access to the si
 1. **Berth application**: vessel, who pays the vessel charges (the shipowner or charterer),
    agency, ETA / ETD, purpose, services required (water, bunkers, rubbish, stevedores, equipment,
    mooring gang, security). The vessel's LOA and owner fill in from the Vessels list.
+   The application has every section of RMC's *Berth Application and Final Arrival Notice* (vessel safety
+   and navigation, cargo, services and approvals, applicant), and **Print berth application** prints it for signing.
 2. **Manifest**: add lines, **paste the client's manifest from Excel** (columns matched by their
    headings, mm or m), or **import the Cargo Measure CSV**. A line with a **consignee** is charged to
    that consignee; everything else to the shipowner. New consignee names become clients.

@@ -170,6 +170,11 @@ body.tablet main{max-width:1100px}
 .inv.vor .vt td{vertical-align:top}
 .inv.vor .vt tr.day td{background:#f1f5f8;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .inv.vor .sig{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin:14px 0 6px;line-height:2}
+/* berth application printout */
+.inv.bap .kvt{width:100%;margin-top:4px}
+.inv.bap .kvt td{border:1px solid #ccd3dc;padding:5px 8px;width:25%}
+.inv.bap .kvt td.k{font-weight:700;background:#f4f7fa;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.inv.bap .ititle{margin-top:12px}
 /* stevedore tally printout */
 .inv.tally .vt{width:100%;margin-top:8px}
 .inv.tally .tick{display:inline-block;width:15px;height:15px;border:1.5px solid #000;text-align:center;line-height:13px;font-weight:700;vertical-align:-3px}

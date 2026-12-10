@@ -28,7 +28,9 @@ test("alerts from saves", () => {
   a = A.changes("dockets", {}, { ClientRef: "d1", CallRef: "c1", EquipRef: "e1", Standby: "Yes", StartAt: "2026-12-10 09:00" }, ctx);
   assert.equal(a[0].text, "Forklift 3 started on standby for VC-1 Test Star 10/12 0900h");
   a = A.changes("dockets", { ClientRef: "d2", EquipRef: "e1" }, { ClientRef: "d2", BreakdownHours: 2, Defect: "Hydraulic leak" }, ctx);
-  assert.equal(a[0].kind, "breakdown"); assert.match(a[0].text, /Forklift 3: defect - Hydraulic leak \(2 h down\)/);
+  assert.equal(a.length, 1); assert.equal(a[0].text, "Forklift 3: breakdown (2 h down)");
+  a = A.changes("equipment", { ClientRef: "e1", Title: "Forklift 3" }, { ClientRef: "e1", DefectOpen: "Brakes soft", OutOfService: "Yes", DefectAt: "t" }, ctx);
+  assert.equal(a[0].text, "Forklift 3: defect - Brakes soft (out of service)");
   a = A.changes("cargo", { ClientRef: "x", Title: "ABCU 1", CallRef: "c1" }, { ClientRef: "x", Fault: "Reefer leaking gas" }, ctx);
   assert.equal(a[0].text, "ABCU 1: Reefer leaking gas (VC-1 Test Star)");
 });

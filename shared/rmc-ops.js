@@ -937,7 +937,7 @@ PAGES.tablet = { allowed: canOps, page: () => {
       ${!c.ATA ? `<button class="btn primary" id="tbArr">Vessel alongside now</button>` : ""}${c.ATA && !c.ATD ? `<button class="btn" id="tbDep">Vessel departed now</button>` : ""}
       <a class="btn" href="#/tablet">Other vessel</a><a class="btn" href="#/call/${esc(c.ClientRef)}">Full call</a></div>
     <div class="card"><h3>Machinery</h3><div class="tgrid">${eqs.map(e => { const run = docks.find(k => k.EquipRef === e.ClientRef && !k.EndAt);
-      return `<div class="tile ${run ? "run" : ""}"><b>${esc(e.Title)}</b><span class="small muted">${esc(e.Owner === "Subcontract" ? "Subcontracted" + (e.Supplier ? " - " + e.Supplier : "") : "RMC")}</span>
+      return `<div class="tile ${run ? "run" : ""}"><b>${esc(e.Title)}${e.DefectOpen ? ` ${tag(RMCBill.yes(e.OutOfService) ? "out of service" : "defect", "bad")}` : ""}</b><span class="small muted">${esc(e.Owner === "Subcontract" ? "Subcontracted" + (e.Supplier ? " - " + e.Supplier : "") : "RMC")}</span>
         ${run ? `${timer(run.StartAt)}<span class="small">${RMCBill.yes(run.Standby) ? "Standby since " : "Since "}${esc(fmtDT(run.StartAt))}</span><button class="btn primary" data-stop="${esc(run.ClientRef)}">Stop</button>`
               : `<button class="btn primary" data-start="${esc(e.ClientRef)}">Start</button><button class="btn" data-standby="${esc(e.ClientRef)}">Start standby</button>`}</div>`; }).join("")}</div></div>
     <div class="card"><div class="bar"><h3>Crew</h3><span class="grow"></span><button class="btn" id="tbShift">Record a stevedoring shift</button></div>
@@ -959,6 +959,7 @@ PAGES.tablet = { allowed: canOps, page: () => {
   tick(); TICK = setInterval(() => { if (S.route === "tablet") tick(); else clearInterval(TICK); }, 30000);
   const startDk = async (eref, standby) => {
     const e = byRef("equipment", eref);
+    if (RMCBill.yes(e?.OutOfService) && e?.DefectOpen) return ask(`${e.Title} is out of service: ${e.DefectOpen}. Mark the defect fixed (scan its plate) before using it.`, { no: false });
     await save("dockets", null, { Title: RMCBill.nextNumber(D.dockets.map(x => x.Title), "DK", 5), CallRef: c.ClientRef, EquipRef: eref, RateCode: e?.RateCode || "",
       StartAt: nowStamp(), Standby: standby ? "Yes" : "No", EnteredBy: me(), CompletedBy: me() }, `${e?.Title} started`);
     if (c.CallStatus === "Berthed") await save("calls", c.ClientRef, { CallStatus: "Working" });
@@ -972,7 +973,9 @@ PAGES.tablet = { allowed: canOps, page: () => {
       ["EngineStart", "Engine hours (start)", "num"], ["EngineFinish", "Engine hours (finish)", "num"], ["FuelLitres", "Fuel supplied (litres)", "num"],
       ["BreakdownHours", "Breakdown / repair (hours, not charged)", "num"], ["Defect", "Defect / damage found (alerts the office)"], ["OffHireCheck", "Off-hire check complete", "yn"], ["LashingCheck", "Lashing check", "yn"]],
       { ...k, EndAt: nowStamp() }, { ok: "Stop" });
-    if (!v) return; await save("dockets", k.ClientRef, v, "Docket stopped"); route();
+    if (!v) return; await save("dockets", k.ClientRef, v, "Docket stopped");
+    if (v.Defect && v.Defect !== k.Defect) await save("equipment", k.EquipRef, { DefectOpen: String(v.Defect).slice(0, 250), DefectAt: nowStamp(), DefectBy: me() }, "Equipment defect");
+    route();
   });
   $$("[data-on]").forEach(b => b.onclick = async () => { const s = byRef("staff", b.dataset.on);
     await save("timesheets", null, { StaffName: s.Title, RateCode: s.RateCode, StartAt: nowStamp(), WorkDate: today(), CallRef: c.ClientRef, Billable: "Yes", EnteredBy: me() }, `${s.Title} on`); route(); });

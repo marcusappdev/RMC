@@ -154,6 +154,20 @@ are `RMC_ALERTS` in the config. Teams / SMS / web push could be added later.
 - The QR generator and the fallback camera reader are in `shared/vendor/`
   (MIT and Apache-2.0); Chrome on Android uses its built-in reader.
 
+## QR plates on equipment
+
+*Berths & equipment > Print QR plates* prints a plate for every machine in use
+(A4, laminate and fix one in each cab). Scanning a plate opens the machine:
+running or idle, its docket, the last hour meter reading and recent dockets.
+
+- **Start a docket**: vessel call or yard work, operator, hour meter now
+  (filled in from the last docket), pre-start check, or start on standby.
+- **Stop**: hour meter now (checked against the start), what it did, fuel,
+  breakdown hours, a defect found, off-hire check.
+- **Report a defect** (with a photo), optionally *out of service*: raises an
+  alert, shows on the tablet's machinery tile, and an out-of-service machine
+  can't be started until someone scans it and marks the defect fixed.
+
 ## How a vessel call works
 
 1. **Berth application**: vessel, who pays the vessel charges (the shipowner or charterer),

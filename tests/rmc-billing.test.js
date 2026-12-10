@@ -59,8 +59,8 @@ test("client discount, special rate and per-code discount", () => {
   assert.equal(B.rateFor(ctx, "SUB-REACH", "own").poa, true);
 });
 
-test("vessel charges go to the shipowner, consigned cargo to each consignee", () => {
-  const r = B.callCharges(base({ call, cargo: [
+test("vessel charges go to the shipowner, consigned cargo to each consignee on a call that bills consignees", () => {
+  const r = B.callCharges(base({ call: { ...call, CargoBillTo: "Consignees" }, cargo: [
     { ClientRef: "a", Title: "GLDU 9767463", CargoKind: "Container", Size: "20", Box: "FCL", Qty: 1, CargoState: "Loaded", Direction: "Load" },
     { ClientRef: "b", Title: "TGHU 0810652", CargoKind: "Container", Size: "20", Box: "FCL", Qty: 1, CargoState: "Loaded", Direction: "Load" },
     { ClientRef: "c", Title: "Bulka bags", CargoKind: "Breakbulk", M3: 168, Kg: 96000, ConsigneeRef: "con", CargoState: "Loaded", Direction: "Load" }
@@ -179,8 +179,17 @@ test("chargeable cargo moves (QR scans) bill once each to the cargo's consignee"
   const moves = [{ ClientRef: "m1", CargoRef: "x1", Move: "Moved", Chargeable: "Yes", RateCode: "WHARF-MIN", MovedAt: "2026-08-29 10:00" },
     { ClientRef: "m2", CargoRef: "x1", Move: "Moved", Chargeable: "No", RateCode: "WHARF-MIN" },
     { ClientRef: "m3", CargoRef: "x1", Move: "Moved", Chargeable: "Yes", RateCode: "WHARF-MIN", InvoiceRef: "i1" }];
-  const r = B.callCharges(base({ call: { OwnerRef: "own", VesselInvoiceRef: "done" }, cargo, moves }));
+  const r = B.callCharges(base({ call: { OwnerRef: "own", VesselInvoiceRef: "done", CargoBillTo: "Consignees" }, cargo, moves }));
   const m = r.lines.filter(l => l.source === "move");
   assert.equal(m.length, 1); assert.equal(m[0].billTo, "con"); assert.deepEqual(m[0].refs, ["m1"]);
   assert.match(m[0].comment, /^Moved ZZZU 1 29\/08\/26/);
+});
+
+test("cargo is charged to the shipowner unless the call bills consignees", () => {
+  const cargo = [{ ClientRef: "a", Title: "ABCU 1234567", CargoKind: "Container", Size: "20", Box: "FCL", Qty: 1, Direction: "Load", CargoState: "On wharf",
+    ConsigneeRef: "con", DateIn: "2026-08-20" }];
+  const payers = c => [...new Set(B.callCharges(base({ call: c, cargo })).lines.filter(l => l.source !== "call").map(l => l.billTo))];
+  assert.deepEqual(payers({ ...call, VesselInvoiceRef: "x" }), ["own"]);
+  assert.deepEqual(payers({ ...call, VesselInvoiceRef: "x", CargoBillTo: "Consignees" }), ["con"]);
+  assert.equal(B.cargoPayer({ ConsigneeRef: "" }, { OwnerRef: "own", CargoBillTo: "Consignees" }), "own");   // no consignee: shipowner
 });

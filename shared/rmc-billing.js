@@ -162,6 +162,9 @@
      Rows already on an invoice (InvoiceRef set) are left out; storage
      already invoiced up to StorageBilledTo is not charged again.
      ===================================================================== */
+  /* Who pays for a cargo line. The wharf invoices the shipping company (shipowner / operator), which
+     bills its own customers; only a call set to charge consignees bills each line's consignee. */
+  const cargoPayer = (c, call) => (call?.CargoBillTo === "Consignees" && c?.ConsigneeRef) ? c.ConsigneeRef : (call?.OwnerRef || "");
   function callCharges(d) {
     const call = d.call, owner = call.OwnerRef || "", out = [], warn = [];
     const add = l => { out.push(l); if (l.poa) warn.push(`${l.code}: no rate in the pricebook (POA) - enter the rate on the invoice`); };
@@ -188,7 +191,7 @@
     // --- cargo: wharfage & handling, then storage
     const grouped = new Map();
     for (const c of d.cargo || []) {
-      const billTo = c.ConsigneeRef || owner;
+      const billTo = cargoPayer(c, call) || owner;
       if (!c.HandlingInvoiceRef && c.CargoState !== "Expected" && !yes(c.NoHandling)) {
         const code = handlingCodeFor(c, d.rates), k = kindOf(c);
         const qty = k === "Container" ? (num(c.Qty) || 1) : k === "Heavy lift" ? Math.max(num(c.Kg) / 1000, 1) : revenueTonnes(c);
@@ -266,7 +269,7 @@
     for (const m of d.moves || []) {
       if (m.InvoiceRef || !yes(m.Chargeable) || !m.RateCode) continue;
       const cg = (d.cargo || []).find(x => x.ClientRef === m.CargoRef);
-      const l = line(ctx, m.BillToRef || cg?.ConsigneeRef || owner, m.RateCode, num(m.Qty) || 1,
+      const l = line(ctx, m.BillToRef || (cg ? cargoPayer(cg, call) : "") || owner, m.RateCode, num(m.Qty) || 1,
         { source: "move", comment: `${m.Move || "Move"} ${cg?.Title || ""} ${fmtDT(m.MovedAt)}`.replace(/\s+/g, " ").trim() });
       l.refs = [m.ClientRef]; add(l);
     }
@@ -315,6 +318,6 @@
   }
 
   const api = { num, toea, kina, r2, yes, stamp, minutesBetween, fmtDT, revenueTonnes, footprint, equipmentHours, labourHours, equipmentDays,
-    storageDays, docketMinutes, rateFor, line, handlingCode, handlingCodeFor, storageCode, callCharges, totals, nextNumber, provisionCode, RULES: R };
+    storageDays, docketMinutes, rateFor, line, handlingCode, handlingCodeFor, storageCode, cargoPayer, callCharges, totals, nextNumber, provisionCode, RULES: R };
   if (typeof module !== "undefined") module.exports = api; else root.RMCBill = api;
 })(typeof window !== "undefined" ? window : globalThis);

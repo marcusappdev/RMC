@@ -20,7 +20,7 @@ const onWharf = c => c.DateIn && !c.DateOut;
 /* Footprint of a container on the laydown (m2): 20ft 6.06 x 2.44, 40ft 12.19 x 2.44 */
 const cargoArea = c => c.CargoKind === "Container" ? (String(c.Size) === "40" ? 29.7 : String(c.Size) === "10" ? 7.4 : 14.8) * (RMCBill.num(c.Qty) || 1) : RMCBill.footprint(c);
 const freeInfo = c => RMCBill.storageDays(c.DateIn, c.DateOut, today());
-const billToOf = c => c.ConsigneeRef || callOf(c.CallRef)?.OwnerRef;
+const billToOf = c => RMCBill.cargoPayer(c, callOf(c.CallRef));
 const CONT_TYPES = CHOICES.CONT_TYPES;
 const eqName = e => e ? (e.AssetId ? `${e.Title} (${e.AssetId})` : e.Title) : "";
 
@@ -80,6 +80,7 @@ PAGES.calls = { allowed: () => true, page: () => {
 
 const CALL_FIELDS = [
   ["VesselRef", "Vessel", "ref:vessels", null, { required: true }], ["OwnerRef", "Bill vessel charges to (shipowner / charterer)", "ref:clients", null, { required: true }],
+  ["CargoBillTo", "Cargo charges (handling, storage) go to", "sel", ["Shipowner", "Consignees"]],
   ["AgentRef", "Agency / applicant company", "ref:clients"], ["Applicant", "Authorised person"], ["ApplicantPhone", "Phone (day)"], ["ApplicantPhoneAH", "Phone (after hours)"],
   ["Purpose", "What for", "sel", CHOICES.CALL_PURPOSES], ["CallStatus", "Status", "sel", CHOICES.CALL_STATUSES],
   ["ETA", "Arrival (expected)", "dt"], ["ETD", "Departure (expected)", "dt"], ["ATA", "Arrived alongside (actual)", "dt"], ["ATD", "Departed (actual)", "dt"],
@@ -232,7 +233,7 @@ const CARGO_FIELDS = [
   ["Qty", "Pieces", "num"], ["Kg", "Total weight (kg)", "num"],
   ["LengthM", "Length per piece (m)", "num"], ["WidthM", "Width (m)", "num"], ["HeightM", "Height (m)", "num"], ["M3", "Total m3 (blank = L x W x H x pieces)", "num"],
   ["DG", "Dangerous goods", "yn"], ["Oversize", "Oversize", "yn"],
-  ["ConsigneeRef", "Consignee - charged separately (blank = shipowner pays)", "ref:clients"], ["LaydownRef", "Laydown area", "ref:laydowns"],
+  ["ConsigneeRef", "Consignee (charged only on calls set to bill consignees)", "ref:clients"], ["LaydownRef", "Laydown area", "ref:laydowns"],
   ["CargoState", "Where it is", "sel", CHOICES.CARGO_STATES], ["Truck", "Client's truck (rego / driver)"],
   ["DateIn", "On the wharf from", "date"], ["DateOut", "Off the wharf (loaded / collected)", "date"],
   ["DDNo", "Delivery docket no"], ["ReceivedQty", "Pieces received", "num"], ["ReceivedBy", "Received / DD signed by"], ["ReceivedAt", "Received", "dt"],
@@ -273,7 +274,7 @@ function cargoTable(rows, o = {}) {
       <td>${esc(x.CargoKind)}${x.CargoKind === "Container" ? ` ${esc(x.Size || "")} ${esc(x.ContType || "")} ${esc(x.Box || "")}` : ""}${RMCBill.yes(x.OOG) ? ' <span class="tag warn">OOG</span>' : ""}${x.TalliedAt ? ' <span class="tag ok" title="Tallied ' + esc(fmtDT(x.TalliedAt)) + '">tallied</span>' : ""}</td><td class="num">${esc(x.Qty ?? "")}</td>
       <td class="num">${x.M3 ? esc(RMCBill.num(x.M3).toFixed(2)) : ""}</td><td class="num">${x.Kg ? (RMCBill.num(x.Kg) / 1000).toFixed(2) : ""}</td>
       <td class="num">${x.CargoKind === "Container" ? "" : RMCBill.revenueTonnes(x).toFixed(2)}</td>
-      <td>${x.ConsigneeRef ? esc(nameOf("clients", x.ConsigneeRef)) : `<span class="muted">${esc(nameOf("clients", callOf(x.CallRef)?.OwnerRef) || "shipowner")}</span>`}</td>
+      <td>${x.ConsigneeRef ? esc(nameOf("clients", x.ConsigneeRef)) : ""}${billToOf(x) !== x.ConsigneeRef ? `${x.ConsigneeRef ? "<br>" : ""}<span class="small muted">billed to ${esc(nameOf("clients", billToOf(x)) || "shipowner")}</span>` : ""}</td>
       <td>${esc(nameOf("laydowns", x.LaydownRef))}</td><td>${esc(x.CargoState || "Expected")}</td>
       <td>${x.DateIn ? esc(fmtDate(x.DateIn)) + (x.DateOut ? " - " + esc(fmtDate(x.DateOut)) : "") : ""}</td>
       <td>${x.DateIn ? (s.chargeable ? tag(`${s.chargeable} day${s.chargeable === 1 ? "" : "s"} charged`, "bad") : tag(`free to ${fmtDate(s.freeUntil)}`, s.days >= RULES.FREE_STORAGE_DAYS - 1 ? "warn" : "ok")) : ""}</td></tr>`; }).join("")}
@@ -901,7 +902,7 @@ PAGES.cargo = { allowed: () => true, page: () => {
       <div class="kpi"><b>${wharf.filter(x => !x.LaydownRef).length}</b><span>Not allocated to a laydown</span></div></div>
     <div class="card"><div class="bar"><h3>Cargo on the wharf</h3><span class="grow"></span>${canOps() ? `<button class="btn" id="impAll">Import Cargo Measure CSV</button>` : ""}</div>
       <div class="chips" style="margin-bottom:12px"><span class="chip ${f ? "" : "on"}" data-lay="">All areas</span>${lays.map(l => `<span class="chip ${f === l.ClientRef ? "on" : ""}" data-lay="${esc(l.ClientRef)}">${esc(l.Title)}</span>`).join("")}</div>
-      <p class="small muted">Storage is free for the first ${RULES.FREE_STORAGE_DAYS} days (the day it arrives counts as day 1). After that it's charged to the consignee, or to the shipowner when there is no consignee. Area used counts containers at their standard footprint and other cargo at length x width.</p>
+      <p class="small muted">Storage is free for the first ${RULES.FREE_STORAGE_DAYS} days (the day it arrives counts as day 1). After that it's charged to the shipowner / operator, or to the consignee on calls set to bill consignees. Area used counts containers at their standard footprint and other cargo at length x width.</p>
       ${rows.length ? cargoTable(rows) : `<div class="empty">No cargo on the wharf${f ? " in this area" : ""}.</div>`}</div>`);
   $$("[data-lay]").forEach(ch => ch.onclick = () => { S.filter = ch.dataset.lay; route(); });
   wireCargo(null);

@@ -362,6 +362,8 @@ PAGES.setup = { allowed: isAdmin, page: () => {
     tablePage("equipment", { canEdit: isAdmin, title: "Equipment (RMC and subcontracted)",
       intro: `<p class="small muted">Each piece of equipment points at its pricebook code. RMC machinery is charged per ${RULES.EQUIP_BLOCK_MIN}-minute increment from the docket's start and stop times. Subcontracted equipment is charged at its pricebook rate, or at the subcontractor's cost on the docket plus the markup.</p>` }));
   wireTables({ canEdit: isAdmin });
+  const eqBar = [...document.querySelectorAll(".card .bar h3")].find(h => /^Equipment/.test(h.textContent));
+  if (eqBar) eqBar.insertAdjacentHTML("afterend", `<a class="btn" href="#/plates" style="margin-left:auto">Print QR plates</a>`);
 } };
 PAGES.staff = { allowed: isAdmin, page: () => { page(tablePage("staff", { canEdit: isAdmin, title: "Staff and roles",
   intro: `<p class="small muted">Everyone who signs in needs a row here with a role. Wharf crew who only appear on timesheets need a name and trade, no sign-in.</p>` })); wireTables({ canEdit: isAdmin }); } };

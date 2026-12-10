@@ -122,7 +122,7 @@ Ensure-AppList "${Prefix}Laydowns" "Laydown areas for containers and breakbulk" 
     @("AreaType","Active") @("AreaM2") @("Notes") @()
 
 Ensure-AppList "${Prefix}Equipment" "Cranes, forklifts and other equipment - RMC's own and subcontracted" "Equipment" `
-    @("EquipType","Owner","Supplier","RateCode","Active","AssetId") @() @("Notes") @()
+    @("EquipType","Owner","Supplier","RateCode","Active","AssetId","DefectOpen","DefectAt","DefectBy","OutOfService","DefectPhoto","DefectFixedAt","DefectFixedBy") @() @("Notes","DefectFixNote") @()
 
 # Pricebook: one row per charge code (Title = code). Rates exclude GST. Loaded by the app's "Import rates (CSV)".
 Ensure-AppList "${Prefix}Rates" "Pricebook - rates and charges excluding GST (RMC Wharf app)" "Code" `

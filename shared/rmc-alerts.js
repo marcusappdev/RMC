@@ -54,10 +54,13 @@
     if (kind === "dockets") {
       const eq = (ctx.equip ? ctx.equip(row.EquipRef || old.EquipRef) : "") || "Machine";
       if (isNew && row.Standby === "Yes") out.push({ kind: "delay", text: `${eq} started on standby for ${call(row.CallRef)} ${when(row.StartAt)}`, key: `sb:${ref}`, callRef: row.CallRef, link: `#/call/${row.CallRef}/dockets` });
-      const bd = num(row.BreakdownHours) > 0 && !(num(old.BreakdownHours) > 0), defect = row.Defect && row.Defect !== old.Defect;
-      if (bd || defect) out.push({ kind: "breakdown", text: `${eq}: ${defect ? "defect - " + row.Defect : "breakdown"}${bd ? ` (${num(row.BreakdownHours)} h down)` : ""}${row.CallRef ? " on " + call(row.CallRef) : ""}`,
-        key: `bd:${ref}:${defect ? row.Defect : ""}:${num(row.BreakdownHours)}`, callRef: row.CallRef || "", link: `#/docket/${ref}` });
+      // a defect found on a docket is put on the machine (DefectOpen), which raises its own alert
+      if (num(row.BreakdownHours) > 0 && !(num(old.BreakdownHours) > 0)) out.push({ kind: "breakdown", text: `${eq}: breakdown (${num(row.BreakdownHours)} h down)${row.CallRef ? " on " + call(row.CallRef) : ""}`,
+        key: `bd:${ref}:${num(row.BreakdownHours)}`, callRef: row.CallRef || "", link: `#/docket/${ref}` });
     }
+    if (kind === "equipment" && row.DefectOpen && row.DefectOpen !== old.DefectOpen)
+      out.push({ kind: "breakdown", text: `${(ctx.equip ? ctx.equip(ref) : "") || row.Title || old.Title || "Machine"}: defect - ${row.DefectOpen}${row.OutOfService === "Yes" ? " (out of service)" : ""}`,
+        key: `def:${ref}:${row.DefectAt || row.DefectOpen}`, link: `#/q/e/${ref}` });
     if (kind === "cargo" && row.Fault && row.Fault !== old.Fault) {
       const cr = row.CallRef || old.CallRef;
       out.push({ kind: "fault", text: `${row.Title || old.Title || "Cargo"}: ${row.Fault}${cr ? " (" + call(cr) + ")" : ""}`, key: `fault:${ref}:${row.Fault}`, callRef: cr || "", link: cr ? `#/call/${cr}/manifest` : "#/cargo" });

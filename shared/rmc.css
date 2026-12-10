@@ -237,3 +237,5 @@ a.kpi{display:block;text-decoration:none;color:inherit}
 }
 @page qlabel{size:100mm 75mm;margin:0}
 body[data-print="label"] .qlabel{page:qlabel}
+.qplate{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2mm;border:2px solid #000;border-radius:8px;padding:5mm;background:#fff;color:#000;height:88mm;box-sizing:border-box;break-inside:avoid}
+.qplate .qcode{flex:0 0 50mm;width:50mm;height:50mm}

@@ -202,3 +202,78 @@ async function startScan() {
   };
   tickScan();
 }
+
+
+/* ---------------- equipment QR plates ----------------
+   #/plates prints a plate for each machine (A4, 2 x 3); scanning one opens #/q/e/<machine>:
+   start a docket (vessel call or yard work, hour meter, operator, pre-hire check), stop it
+   (hour meter, fuel, breakdown hours, off-hire check), or report a defect (raises an alert;
+   "out of service" stops it being started until the defect is cleared). */
+PAGES.plates = { allowed: () => true, page: () => {
+  const rows = D.equipment.filter(e => e.Active !== "No").sort((a, b) => String(a.AssetId || a.Title).localeCompare(String(b.AssetId || b.Title)));
+  $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="#/setup">Back</a><span>${rows.length} equipment plate${rows.length === 1 ? "" : "s"} on A4 - laminate and fix one in each cab.</span><span class="grow"></span><button class="btn primary" onclick="print()">Print</button></div>
+    <div class="qsheet plates">${rows.map(e => `<div class="qplate"><div class="qco">${esc(BRAND.COMPANY)}</div><div class="qcode" data-qr="${esc(qrLink("e", e.ClientRef))}"></div>
+      <div class="qmarks">${esc(e.AssetId || "")}</div><div><b>${esc(e.Title)}</b></div><div class="small">${esc(e.EquipType || "")}${e.Owner === "Subcontract" ? " · " + esc(e.Supplier || "subcontracted") : ""}</div>
+      <div class="small">Scan to start / stop the docket or report a defect</div></div>`).join("") || `<div class="empty">No equipment yet.</div>`}</div>`;
+  document.body.dataset.print = "labels"; fillQRs();
+} };
+const lastMeter = ref => { const k = D.dockets.filter(d => d.EquipRef === ref && RMCBill.num(d.EngineFinish) > 0).sort((a, b) => String(b.EndAt || "").localeCompare(String(a.EndAt || "")))[0]; return k ? RMCBill.num(k.EngineFinish) : ""; };
+function equipCard(ref) {
+  const e = byRef("equipment", ref);
+  if (!e) { page(`<div class="card empty">That machine isn't in the app (it may have been deleted).<p><a class="btn" href="#/scan">Scan again</a></p></div>`); return; }
+  const run = D.dockets.find(k => k.EquipRef === e.ClientRef && k.StartAt && !k.EndAt), ops = canOps();
+  const recent = D.dockets.filter(k => k.EquipRef === e.ClientRef).sort((a, b) => String(b.StartAt || "").localeCompare(String(a.StartAt || ""))).slice(0, 10);
+  const off = RMCBill.yes(e.OutOfService);
+  page(`<div class="bar"><h2>${esc(eqName(e))}</h2> ${run ? tag(RMCBill.yes(run.Standby) ? "On standby" : "Running", "ok") : tag("Idle", "")}${e.DefectOpen ? tag(off ? "Out of service" : "Defect", "bad") : ""}
+      <span class="grow"></span><a class="btn" href="#/scan">Scan another</a></div>
+    ${e.DefectOpen ? `<div class="banner err"><b>Defect reported</b> ${esc(fmtDT(e.DefectAt))} by ${esc(String(e.DefectBy || "").split("@")[0])}: ${esc(e.DefectOpen)}${off ? " - out of service" : ""}${e.DefectPhoto ? ` (photo ${esc(e.DefectPhoto)})` : ""}</div>` : ""}
+    <div class="card"><div class="grid3 qinfo">
+      <div><span class="small muted">Type</span><br><b>${esc(e.EquipType || "-")}</b></div><div><span class="small muted">Owned by</span><br><b>${esc(e.Owner === "Subcontract" ? "Subcontracted - " + (e.Supplier || "") : "RMC")}</b></div>
+      <div><span class="small muted">Last hour meter</span><br><b>${esc(lastMeter(e.ClientRef) || "-")}</b></div>
+      ${run ? `<div><span class="small muted">Docket</span><br><b><a href="#/docket/${esc(run.ClientRef)}">${esc(run.Title)}</a></b></div><div><span class="small muted">Working on</span><br><b>${esc(run.CallRef ? callName(callOf(run.CallRef)) : "Yard work" + (run.Project ? " - " + run.Project : ""))}</b></div>
+        <div><span class="small muted">Since</span><br><b>${esc(fmtDT(run.StartAt))}</b>${run.Operator ? ` · ${esc(run.Operator)}` : ""}</div>` : ""}</div></div>
+    ${ops ? `<div class="card"><div class="qbtns">${run ? `<button class="btn primary" id="eqStop">Stop docket ${esc(run.Title)}</button>` : `<button class="btn primary" id="eqStart" ${off ? "disabled" : ""}>Start a docket</button><button class="btn" id="eqStandby" ${off ? "disabled" : ""}>Start on standby</button>`}
+      ${e.DefectOpen ? `<button class="btn" id="eqFixed">Defect fixed</button>` : ""}<button class="btn danger" id="eqDefect">Report a defect</button></div>
+      ${off && !run ? `<p class="small muted">Out of service: it can't be started until the defect is marked fixed.</p>` : ""}</div>` : ""}
+    <div class="card"><h3>Recent dockets</h3>${recent.length ? `<table><thead><tr><th>Docket</th><th>Vessel call / work</th><th>Start</th><th>Stop</th><th class="num">Hours</th><th>Operator</th></tr></thead><tbody>
+      ${recent.map(k => `<tr class="go" data-href="#/docket/${esc(k.ClientRef)}"><td>${esc(k.Title)}</td><td>${esc(k.CallRef ? callName(callOf(k.CallRef)) : "Yard work")}</td><td>${esc(fmtDT(k.StartAt))}</td><td>${esc(fmtDT(k.EndAt))}</td>
+        <td class="num">${k.EndAt ? (RMCBill.docketMinutes(k) / 60).toFixed(1) : ""}</td><td>${esc(k.Operator || "")}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No dockets yet.</div>`}</div>`);
+  wireHref();
+  const st = $("#eqStart"), sb = $("#eqStandby"); if (st) st.onclick = () => equipStart(e, false); if (sb) sb.onclick = () => equipStart(e, true);
+  const sp = $("#eqStop"); if (sp) sp.onclick = () => equipStop(run, e);
+  $("#eqDefect") && ($("#eqDefect").onclick = () => equipDefect(e));
+  const fx = $("#eqFixed"); if (fx) fx.onclick = async () => { const v = await formDialog(`Defect fixed - ${eqName(e)}`, [["DefectFixNote", "What was done", "note"]], {}, { ok: "Fixed" }); if (!v) return;
+    await save("equipment", e.ClientRef, { DefectOpen: "", OutOfService: "No", DefectFixedAt: nowStamp(), DefectFixedBy: me(), DefectFixNote: v.DefectFixNote || "" }, `${e.Title} defect fixed`); route(); };
+}
+async function equipStart(e, standby) {
+  const calls = D.calls.filter(ACTIVE_CALL);
+  const v = await formDialog(`${standby ? "Standby" : "Start"} - ${eqName(e)}`, [
+    ["CallRef", "Vessel call (blank = yard work, no vessel)", "sel", [["", "Yard work (no vessel)"], ...calls.map(c => [c.ClientRef, callName(c)])]],
+    ["Project", "Yard work / project (if no vessel)"], ["Operator", "Operator / driver", "text", null, { required: true }],
+    ["EngineStart", "Hour meter now", "num"], ["Activity", "What it's doing"], ["PreHireCheck", "Pre-start check done", "yn"], ["BillToRef", "Charge to (blank = shipowner)", "ref:clients"]],
+    { CallRef: calls.length === 1 ? calls[0].ClientRef : "", EngineStart: lastMeter(e.ClientRef), PreHireCheck: "Yes" }, { ok: "Start" });
+  if (!v) return;
+  await save("dockets", null, { ...v, Title: RMCBill.nextNumber(D.dockets.map(x => x.Title), "DK", 5), EquipRef: e.ClientRef, RateCode: e.RateCode || "", StartAt: nowStamp(),
+    Standby: standby ? "Yes" : "No", EnteredBy: me(), CompletedBy: me() }, `${e.Title} started`);
+  const c = callOf(v.CallRef); if (c?.CallStatus === "Berthed") await save("calls", c.ClientRef, { CallStatus: "Working" });
+  route();
+}
+async function equipStop(k, e) {
+  const v = await formDialog(`Stop ${k.Title} - ${eqName(e)}`, [["EndAt", "Stopped", "dt"], ["EngineFinish", `Hour meter now${k.EngineStart ? " (started at " + k.EngineStart + ")" : ""}`, "num"], ["Activity", "What it did"],
+    ["FuelLitres", "Fuel supplied (litres)", "num"], ["BreakdownHours", "Breakdown / repair (hours, not charged)", "num"], ["Defect", "Defect / damage found (alerts the office)"],
+    ["OffHireCheck", "Off-hire check complete", "yn"]], { ...k, EndAt: nowStamp() }, { ok: "Stop" });
+  if (!v) return;
+  if (RMCBill.num(v.EngineFinish) && RMCBill.num(k.EngineStart) && RMCBill.num(v.EngineFinish) < RMCBill.num(k.EngineStart)) return ask("The hour meter now is less than when it started - check the reading.", { no: false });
+  await save("dockets", k.ClientRef, v, `${k.Title} stopped`);
+  if (v.Defect) await save("equipment", e.ClientRef, { DefectOpen: v.Defect, DefectAt: nowStamp(), DefectBy: me() }, `${e.Title} defect`);
+  route();
+}
+async function equipDefect(e) {
+  const v = await formDialog(`Report a defect - ${eqName(e)}`, [["DefectOpen", "What's wrong", "note", null, { required: true }], ["OutOfService", "Out of service (can't be used)", "yn"]], { OutOfService: "No" },
+    { ok: "Report", intro: `<label>Photo (optional)<input type="file" accept="image/*" capture="environment" id="eqPhoto"></label>` });
+  if (!v) return;
+  const file = $("#eqPhoto")?.files?.[0]; let photo = "";
+  if (file) photo = await saveDoc(file, { Title: `Defect ${eqName(e)}`, DocType: "Equipment defect", DocDate: today() }, "Equipment", `Defect photo ${e.Title}`);
+  await save("equipment", e.ClientRef, { DefectOpen: String(v.DefectOpen).slice(0, 250), OutOfService: v.OutOfService, DefectAt: nowStamp(), DefectBy: me(), DefectPhoto: photo }, `${e.Title} defect`);
+  route();
+}

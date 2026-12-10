@@ -784,14 +784,16 @@ PAGES.report = { allowed: () => true, page: () => {
   const eqs = D.equipment.filter(e => e.Active !== "No").sort((a, b) => String(a.Title).localeCompare(String(b.Title)));
   const useHrs = k => engineHours(k) !== "" ? engineHours(k) : RMCBill.minutesBetween(k.StartAt, k.EndAt) / 60;
   const dkTask = k => [k.Activity, k.CallRef ? callName(callOf(k.CallRef)) : "", !k.CallRef && k.BillToRef ? nameOf("clients", k.BillToRef) : ""].filter(Boolean).join(" · ") || "Yard";
-  page(`<div class="card noprint"><div class="bar"><h3>Wharf operations report &amp; POB tracker</h3><span class="grow"></span>
+  page(`<div class="oprep"><div class="rephead print-only"><img src="assets/rmcpkw-logo.png" alt=""><div><h1>RMCPK WHARF OPERATIONS REPORT &amp; POB TRACKER</h1>
+      <div>Period ${esc(fmtDate(from))} - ${esc(fmtDate(to))} · printed ${esc(fmtDT(nowStamp()))} by ${esc(me())}</div></div></div>
+    <div class="card noprint"><div class="bar"><h3>Wharf operations report &amp; POB tracker</h3><span class="grow"></span>
       <label style="margin:0">From <input type="date" id="rf" value="${from}"></label><label style="margin:0">To <input type="date" id="rt" value="${to}"></label>
       ${canOps() ? `<button class="btn" id="addLog">Add to the ops log</button><button class="btn" id="addYard">Add yard time (no vessel)</button><button class="btn" id="addEquip">Add equipment use (no vessel)</button>` : ""}<button class="btn primary" onclick="print()">Print</button></div></div>
     <div class="card"><h3>Payroll timesheet summary · ${esc(fmtDate(from))} - ${esc(fmtDate(to))}</h3>
       ${people.length ? `<table><thead><tr><th>Staff name</th><th class="num">Total hours worked</th><th>Pay period coverage</th><th class="num">No of days worked</th><th class="num">Charged to clients (h)</th><th>Verified status</th></tr></thead><tbody>
         ${people.map(n => { const mine = ts.filter(t => t.StaffName === n), h = mine.reduce((s, t) => s + hrs(t), 0), b = mine.filter(t => t.Billable !== "No").reduce((s, t) => s + hrs(t), 0);
           const ver = mine.filter(t => RMCBill.yes(t.Verified)).length, st = ver === mine.length ? "Verified" : ver ? "Part verified" : "Pending";
-          return `<tr><td>${esc(n)}</td><td class="num">${h.toFixed(2)}</td><td>${esc(fmtDate(from))} - ${esc(fmtDate(to))}</td><td class="num">${(h / CHOICES.HOURS_PER_DAY).toFixed(1)}</td><td class="num">${b.toFixed(2)}</td>
+          return `<tr><td>${esc(n)}</td><td class="num">${h.toFixed(2)}</td><td class="nowrap">${esc(fmtDT(from))} - ${esc(fmtDT(to))}</td><td class="num">${(h / CHOICES.HOURS_PER_DAY).toFixed(1)}</td><td class="num">${b.toFixed(2)}</td>
             <td>${tag(st, { Verified: "ok", "Part verified": "warn", Pending: "" }[st])}${st !== "Verified" && canMoney() ? ` <button class="btn sm noprint" data-verify="${esc(n)}">Verify</button>` : ""}</td></tr>`; }).join("")}
         <tr class="sub"><td>Grand total logged</td><td class="num">${ts.reduce((s, t) => s + hrs(t), 0).toFixed(2)}</td><td></td><td></td><td></td><td></td></tr></tbody></table>` : `<div class="empty">No time recorded in this period.</div>`}</div>
     <div class="card"><h3>Operational summary</h3>${days.length ? `<table><thead><tr><th>Date</th><th class="num">Personnel on board</th><th class="num">Tasks logged</th><th>Vessel / status highlight</th></tr></thead><tbody>
@@ -809,7 +811,8 @@ PAGES.report = { allowed: () => true, page: () => {
     <div class="card"><h3>Equipment log summary</h3><table><thead><tr><th>Equipment ID / description</th><th class="num">Total hours this period</th><th class="num">Active operational days</th><th>Utilisation status</th></tr></thead><tbody>
       ${eqs.map(e => { const mine = dks.filter(k => k.EquipRef === e.ClientRef), h = mine.reduce((s, k) => s + useHrs(k), 0), d = new Set(mine.map(k => String(k.StartAt).slice(0, 10))).size;
         return `<tr><td>${esc(eqName(e))}</td><td class="num">${h.toFixed(1)}</td><td class="num">${d}</td><td>${d ? tag("Active", "ok") : tag("Standby", "")}</td></tr>`; }).join("")}
-      <tr class="sub"><td>Grand total fleet hours</td><td class="num">${dks.reduce((s, k) => s + useHrs(k), 0).toFixed(1)}</td><td></td><td></td></tr></tbody></table></div>`);
+      <tr class="sub"><td>Grand total fleet hours</td><td class="num">${dks.reduce((s, k) => s + useHrs(k), 0).toFixed(1)}</td><td></td><td></td></tr></tbody></table></div>
+    <div class="repsign print-only"><div>Compiled by: ____________________</div><div>Verified by (Ops Manager): ____________________</div><div>Date: ______________</div></div></div>`);
   $$("[data-verify]").forEach(b => b.onclick = async () => {
     const mine = ts.filter(t => t.StaffName === b.dataset.verify && !RMCBill.yes(t.Verified));
     if (!(await ask(`Mark ${mine.length} timesheet${mine.length === 1 ? "" : "s"} for ${b.dataset.verify} (${fmtDate(from)} - ${fmtDate(to)}) as verified?`, { yes: "Verify" }))) return;

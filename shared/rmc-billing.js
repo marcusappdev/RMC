@@ -136,15 +136,14 @@
     if (k === "Machinery" || k === "Vehicle") return "LD-MACH";
     return yes(c.Oversize) ? "LD-BB-OVERSIZE" : "LD-BB";
   }
-  /* A more specific pricebook item wins when RMC has priced it: ISO / tank containers (LD-ISO),
-     aggregates (LD-AGG), then a separate load or discharge rate (code-LOAD / code-DIS, e.g. LD-20FCL-DIS). */
+  /* A more specific pricebook item wins when RMC has priced it: ISO / tank containers (LD-ISO) and
+     aggregates (LD-AGG). Loading and discharge are the same rate (RMC confirmed, Dec 2026). */
   function handlingCodeFor(c, rates) {
     const priced = k => rates?.[k] && rates[k].Active !== "No" && (num(rates[k].Rate) > 0 || rates[k].Basis === "costplus");
     let code = handlingCode(c);
     if (kindOf(c) === "Container" && /^(ISO|TT)$/i.test(c.ContType || "") && priced("LD-ISO")) code = "LD-ISO";
     if (/aggregate|bulk \//i.test(c.CargoKind || "") && priced("LD-AGG")) code = "LD-AGG";
-    const dir = c.Direction === "Discharge" ? "-DIS" : c.Direction ? "-LOAD" : "";
-    return dir && priced(code + dir) ? code + dir : code;
+    return code;
   }
   function storageCode(c, laydown) {
     const k = kindOf(c);

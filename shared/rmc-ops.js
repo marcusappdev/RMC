@@ -1053,7 +1053,7 @@ PAGES.report = { allowed: () => true, page: () => {
   const task = t => t.CallRef ? `${vesselOf(callOf(t.CallRef))?.Title || ""} ${callOf(t.CallRef)?.Title || ""}` : (t.Notes || "Yard");
   const dks = D.dockets.filter(k => inP(k.StartAt) && k.EndAt).sort((a, b) => String(a.StartAt).localeCompare(String(b.StartAt)));
   const eqs = D.equipment.filter(e => e.Active !== "No").sort((a, b) => String(a.Title).localeCompare(String(b.Title)));
-  const useHrs = k => engineHours(k) !== "" ? engineHours(k) : RMCBill.minutesBetween(k.StartAt, k.EndAt) / 60;
+  const useHrs = k => RMCBill.minutesBetween(k.StartAt, k.EndAt) / 60;    // clock time, as charged; the hour meter is for servicing
   /* Max completion rate: the Ops Manager's own estimate of overall progress (cargo receivals, collections and
      vessel loading), typed in each day - not worked out from hours. The day shows the highest entered that day. */
   const pctOf = d => { const v = logs.filter(l => l.LogDate === d && l.CompletionPct !== null && l.CompletionPct !== undefined && l.CompletionPct !== "").map(l => RMCBill.num(l.CompletionPct)); return v.length ? Math.max(...v) : null; };
@@ -1079,9 +1079,9 @@ PAGES.report = { allowed: () => true, page: () => {
         <td>${esc(l.OperationType)}</td><td>${esc(l.Details)}</td><td class="num">${l.CompletionPct === null || l.CompletionPct === undefined || l.CompletionPct === "" ? "" : esc(l.CompletionPct) + "%"}</td><td>${tag(l.OpsStatus || "Ongoing", { Completed: "ok", Hold: "bad", Ongoing: "info" }[l.OpsStatus] || "info")}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No log entries in this period.</div>`}</div>
     <div class="card"><h3>Daily wharf personnel on board (POB) &amp; shift log</h3>${ts.length ? `<table><thead><tr><th>Date</th><th>Staff name</th><th>Assigned vessel / task</th><th>Start</th><th>End</th><th class="num">Total hours</th></tr></thead><tbody>
       ${ts.map(t => `<tr><td>${esc(fmtDate(t.StartAt))}</td><td>${esc(t.StaffName)}</td><td>${esc(task(t))}</td><td>${esc(String(t.StartAt).slice(11, 16))}</td><td>${esc(String(t.EndAt).slice(11, 16))}</td><td class="num">${hrs(t).toFixed(2)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No shifts in this period.</div>`}</div>
-    <div class="card"><h3>Equipment usage log</h3>${dks.length ? `<table><thead><tr><th>Date</th><th>Equipment ID</th><th>Assigned vessel / task allocation</th><th class="num">Start hours (meter)</th><th class="num">End hours (meter)</th><th class="num">Total hours</th></tr></thead><tbody>
+    <div class="card"><h3>Equipment usage log</h3>${dks.length ? `<table><thead><tr><th>Date</th><th>Equipment ID</th><th>Assigned vessel / task allocation</th><th class="num">Start hours (meter)</th><th class="num">End hours (meter)</th><th class="num">Total hours (clock)</th></tr></thead><tbody>
       ${dks.map(k => `<tr class="go" data-dku="${esc(k.ClientRef)}"><td>${esc(fmtDate(k.StartAt))}</td><td>${esc(eqName(byRef("equipment", k.EquipRef)))}</td><td>${esc(dkTask(k))}</td>
-        <td class="num">${esc(k.EngineStart ?? "")}</td><td class="num">${esc(k.EngineFinish ?? "")}</td><td class="num">${useHrs(k).toFixed(1)}${engineHours(k) === "" ? ' <span class="small muted" title="No hour meter readings - clock time">clock</span>' : ""}</td></tr>`).join("")}
+        <td class="num">${esc(k.EngineStart ?? "")}</td><td class="num">${esc(k.EngineFinish ?? "")}</td><td class="num">${useHrs(k).toFixed(1)}</td></tr>`).join("")}
       <tr class="sub"><td colspan="5">Total logged hours</td><td class="num">${dks.reduce((s, k) => s + useHrs(k), 0).toFixed(1)}</td></tr></tbody></table>` : `<div class="empty">No equipment use in this period.</div>`}</div>
     <div class="card"><h3>Equipment log summary</h3><table><thead><tr><th>Equipment ID / description</th><th class="num">Total hours this period</th><th class="num">Active operational days</th><th>Utilisation status</th></tr></thead><tbody>
       ${eqs.map(e => { const mine = dks.filter(k => k.EquipRef === e.ClientRef), h = mine.reduce((s, k) => s + useHrs(k), 0), d = new Set(mine.map(k => String(k.StartAt).slice(0, 10))).size;

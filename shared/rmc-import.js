@@ -166,6 +166,22 @@
     return { toSP, fromSP };
   }
 
-  const api = { parseCSV, objects, fromCargoMeasure, fromPastedManifest, ratesFromCSV, columnMap };
+  /* Move every YYYY-MM-DD date found in a text value by `days` (times of day stay as they are).
+     Used to bring sample data up to today's date when it is loaded. */
+  function shiftDates(value, days) {
+    if (typeof value !== "string" || !days) return value;
+    return value.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, y, mo, d) => {
+      const t = new Date(Date.UTC(+y, +mo - 1, +d));
+      if (t.getUTCFullYear() !== +y || t.getUTCMonth() !== +mo - 1 || t.getUTCDate() !== +d) return m;   // not a real date
+      t.setUTCDate(t.getUTCDate() + days);
+      return t.toISOString().slice(0, 10);
+    });
+  }
+  function daysBetween(from, to) {
+    const a = Date.parse(String(from).slice(0, 10) + "T00:00:00Z"), b = Date.parse(String(to).slice(0, 10) + "T00:00:00Z");
+    return isNaN(a) || isNaN(b) ? 0 : Math.round((b - a) / 86400000);
+  }
+
+  const api = { parseCSV, objects, fromCargoMeasure, fromPastedManifest, ratesFromCSV, columnMap, shiftDates, daysBetween };
   if (typeof module !== "undefined") module.exports = api; else root.RMCImport = api;
 })(typeof window !== "undefined" ? window : globalThis);

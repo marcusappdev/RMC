@@ -416,7 +416,8 @@ async function loadSampleData() {
   let j; try { j = JSON.parse(await f.text()); } catch { j = null; }
   if (!j || j.kind !== "rmc-wharf-sample" || typeof j.lists !== "object") return ask("That file isn't an RMC Wharf sample data file.", { no: false });
   const total = SAMPLE_KINDS.reduce((n, k) => n + (Array.isArray(j.lists[k]) ? j.lists[k].filter(isSample).length : 0), 0);
-  if (!(await ask(`Load ${total} sample records${DEMO ? "" : " into SharePoint"}? You can remove them again here.`, { yes: "Load" }))) return;
+  const days = RMCImport.daysBetween(j.made || "2026-12-09", today());   // sample dates move so the data looks current
+  if (!(await ask(`Load ${total} sample records${DEMO ? "" : " into SharePoint"}? Their dates are moved${days ? ` ${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"} ${days > 0 ? "forward" : "back"}` : ""} so the data looks current as of today. You can remove them again here.`, { yes: "Load" }))) return;
   const map = {}, fix = v => typeof v === "string" && map[v] ? map[v] : v;
   let added = 0, kept = 0; S.busy = true;
   try {
@@ -428,7 +429,7 @@ async function loadSampleData() {
         if (same) { map[r.ClientRef] = same.ClientRef; kept++; continue; }
       }
       const fields = {};
-      for (const [key, v] of Object.entries(r)) if (key !== "ClientRef" && !key.startsWith("_")) fields[key] = /Ref$/.test(key) ? fix(v) : v;
+      for (const [key, v] of Object.entries(r)) if (key !== "ClientRef" && !key.startsWith("_")) fields[key] = /Ref$/.test(key) ? fix(v) : RMCImport.shiftDates(v, days);
       await save(k, r.ClientRef, fields, `sample ${k}: ${fields.Title || ""}`); added++;
     }
     await logActivity("Sample data loaded", `${added} records added`);

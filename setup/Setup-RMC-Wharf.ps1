@@ -122,7 +122,7 @@ Ensure-AppList "${Prefix}Laydowns" "Laydown areas for containers and breakbulk" 
     @("AreaType","Active") @("AreaM2") @("Notes") @()
 
 Ensure-AppList "${Prefix}Equipment" "Cranes, forklifts and other equipment - RMC's own and subcontracted" "Equipment" `
-    @("EquipType","Owner","Supplier","RateCode","Active") @() @("Notes") @()
+    @("EquipType","Owner","Supplier","RateCode","Active","AssetId") @() @("Notes") @()
 
 # Pricebook: one row per charge code (Title = code). Rates exclude GST. Loaded by the app's "Import rates (CSV)".
 Ensure-AppList "${Prefix}Rates" "Pricebook - rates and charges excluding GST (RMC Wharf app)" "Code" `
@@ -163,7 +163,7 @@ Ensure-AppList "${Prefix}Dockets" "Machinery dockets - equipment start and stop 
 
 # Timesheets: crew clock on / off (labour by trade) and stevedoring gang shifts. CallRef blank = yard time.
 Ensure-AppList "${Prefix}Timesheets" "Load master timesheets - crew hours and stevedoring shifts" "Name" `
-    @("StaffName","RateCode","WorkDate","StartAt","EndAt","Standby","Billable","InvoiceRef","EnteredBy") @() @("Notes") `
+    @("StaffName","RateCode","WorkDate","StartAt","EndAt","Standby","Billable","InvoiceRef","EnteredBy","Verified","VerifiedBy","VerifiedAt") @() @("Notes") `
     @("CallRef","BillToRef")
 
 Ensure-AppList "${Prefix}Provisions" "Fresh water, bunker fuel and waste for each vessel call" "What" `

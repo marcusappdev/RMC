@@ -47,3 +47,15 @@ test("WhatsApp text groups by consignee and ends with the count", () => {
   assert.ok(!S.statusText(rows, { breakbulk: false }).includes("Pallets"));
   assert.ok(S.statusText([{ Title: "B1", Description: "10 x bags", CargoKind: "Breakbulk", Direction: "Load", Qty: 10 }]).includes("10 x bags ⏳"));
 });
+
+test("call checklist: before items due within 24h of the ETA, after items once sailed", () => {
+  const checks = [["pilot", "Pilot booked", "before"], ["eta", "ETA to consignees", "before"], ["final", "Final manifest", "after"]];
+  const now = "2026-12-10 08:00";
+  let k = S.checklist({ ETA: "2026-12-12 08:00" }, checks, now);
+  assert.equal(k.open.length, 3); assert.equal(k.due.length, 0);
+  k = S.checklist({ ETA: "2026-12-11 06:00", Checklist: JSON.stringify({ pilot: { by: "a", at: now } }) }, checks, now);
+  assert.deepEqual(k.due.map(i => i.key), ["eta"]); assert.equal(k.done, 1);
+  k = S.checklist({ ETA: "2026-12-01 06:00", ATA: "2026-12-01 07:00", ATD: "2026-12-02 07:00", Checklist: '{"pilot":"n/a","eta":{"by":"a"}}' }, checks, now);
+  assert.deepEqual(k.due.map(i => i.key), ["final"]);
+  assert.equal(S.checklist({ Checklist: "bad json" }, checks, now).open.length, 3);
+});

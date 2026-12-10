@@ -97,6 +97,14 @@ const RMC_CHOICES = {
   SHIFT_TYPES:    ["Normal", "After hours", "Saturday", "Saturday night", "Sunday", "Public holiday"],
   OPS_TYPES:      ["Cargo receivals", "Cargo collection", "Vessel loading", "Vessel discharge", "Backload", "Vessel operations", "Yard work", "Other"],
   OPS_STATUSES:   ["Ongoing", "Completed", "Hold"],
+  /* Vessel operational report (VOR): what the clerk records, and the words it starts with.
+     Kinds with a finish time (toolbox, lunch, hold, restow, delay) are started and finished. */
+  VOR_KINDS: [
+    ["Toolbox", "Safety briefing done (toolbox meeting).", true], ["Gear fitted", "Fitted chain sling.", false], ["Gear removed", "Removed chain sling.", false],
+    ["First lift", "First lift, discharge commences.", false], ["Last lift", "Last lift, discharge complete.", false],
+    ["Lunch break", "Lunch break.", true], ["Hold", "Operations on hold awaiting cargo.", true], ["Resume", "Operations resume.", false],
+    ["Restow", "Restow of containers.", true], ["Ceased", "Operations ceased for the day, resume tomorrow.", false],
+    ["Berth shift", "Vessel shifted berth.", false], ["Delay", "Crew on standby.", true], ["Other", "", false]],
   HOURS_PER_DAY:  10,             // the wharf ops report counts days worked as hours / 10
   PROVISION_KINDS:["Fresh water", "Fresh water (3rd party)", "Bunker fuel", "General waste", "Oil waste", "Other"],
   EQUIP_TYPES:    ["Crane", "Forklift", "Telehandler", "Side loader", "Reach stacker", "Excavator", "Dump truck", "Water truck", "Duramats", "Other"],

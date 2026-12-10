@@ -67,10 +67,17 @@ SharePoint**: only members of the *RMC Wharf Office* group have access to the si
    crew member (a timesheet at their trade); record a stevedoring gang shift; record water / fuel /
    waste deliveries; move cargo: *Discharged to laydown*, *Collected by truck*, *Received on wharf*,
    *Loaded on vessel*. Those dates start and stop the free-storage clock. Works offline.
-5. **Charges** tab (Office / Admin): everything the call has earned and not yet invoiced, one block per
+   The **Operational report** buttons record the clerk's VOR as it happens: toolbox meeting, gear
+   fitted / removed, first and last lift, lunch, holds, restows, berth shifts and delays (each one
+   starts with suggested wording that can be changed).
+5. **Operational report** tab: the vessel operational report (VOR) by day, the clerk in charge and the
+   vessel master / client rep. **Print VOR** gives it in the layout of RMC's own VOR (D1 / D2 delays,
+   berth information, pre-start meeting, operation information, stevedore delays and causes, signature
+   lines). A delay marked *charge the client* is charged as stevedores on standby.
+6. **Charges** tab (Office / Admin): everything the call has earned and not yet invoiced, one block per
    client. **Create draft invoice** takes a block into a draft and marks its source rows as invoiced so
    nothing is charged twice. Deleting the draft (or cancelling an invoice) puts them back.
-6. **Invoice**: edit lines, add pricebook items, then **Issue** (numbered `RMCPKW####`, carrying on from
+7. **Invoice**: edit lines, add pricebook items, then **Issue** (numbered `RMCPKW####`, carrying on from
    the last number entered under Settings). **Print / PDF** uses the layout of RMC's own tax invoices.
    Quotations (`RMCQ####`) are typed from the pricebook and turn into a draft invoice in one click.
 
@@ -86,6 +93,7 @@ SharePoint**: only members of the *RMC Wharf Office* group have access to the si
 | RMC machinery | **per 30-minute increment** from the docket's start and stop, minimum 1 hour, cranes 4 hours; standby 50% |
 | Subcontracted equipment | its pricebook rate, or the subcontractor's cost on the docket + markup |
 | Labour | hours per trade (rounded up to 30 minutes, minimum 1 hour); stevedoring gang shifts once per shift |
+| Delays (operational report) | a delay marked *charge the client*: hours (rounded up to 30 minutes, minimum 1 hour) x stevedores on standby (`STV-STANDBY`), to the shipowner unless another client is chosen |
 | Water, fuel, waste | litres / m3 x rate (waste minimum 1 m3); fuel at cost + markup |
 | Other | anything from the pricebook added on the call (after-hours attendance, waiting, crew transfers, cancellation, inspections) |
 | Wharf minimum | the shipowner's charges are topped up to the wharf usage minimum |

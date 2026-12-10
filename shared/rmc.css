@@ -162,3 +162,11 @@ body.tablet main{max-width:1100px}
 .bar label{display:flex;align-items:center;gap:6px;margin:0;font-size:13px}
 .bar label>input,.bar label>select{margin-top:0;width:auto}
 .card>.bar:first-child label{color:#fff}
+/* vessel operational report: tablet buttons and the printout */
+.vorbtns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.vorbtns .btn{min-height:48px;font-size:15px}
+.vorbtns .timer{font-weight:400;margin-left:6px}
+.inv.vor .vt{width:100%;margin-top:6px}
+.inv.vor .vt td{vertical-align:top}
+.inv.vor .vt tr.day td{background:#f1f5f8;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.inv.vor .sig{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin:14px 0 6px;line-height:2}

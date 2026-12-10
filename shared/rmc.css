@@ -170,6 +170,10 @@ body.tablet main{max-width:1100px}
 .inv.vor .vt td{vertical-align:top}
 .inv.vor .vt tr.day td{background:#f1f5f8;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .inv.vor .sig{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin:14px 0 6px;line-height:2}
+/* stevedore tally printout */
+.inv.tally .vt{width:100%;margin-top:8px}
+.inv.tally .tick{display:inline-block;width:15px;height:15px;border:1.5px solid #000;text-align:center;line-height:13px;font-weight:700;vertical-align:-3px}
+.inv.tally .sig{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:22px;line-height:1.9}
 /* daily plant & equipment docket printout */
 .inv.docket .checks{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;margin-top:6px}
 .inv.docket .tick{display:inline-block;width:16px;height:16px;border:1.5px solid #000;text-align:center;line-height:14px;font-weight:700;margin-right:4px;vertical-align:-3px}

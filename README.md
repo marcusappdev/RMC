@@ -73,6 +73,10 @@ SharePoint**: only members of the *RMC Wharf Office* group have access to the si
    **Receive (delivery docket)** on export cargo records the shipper's delivery docket number, pieces
    received, who checked and signed it, condition or discrepancies, and an optional photo of the signed
    docket (saved in the RMC_Documents library, in a folder per call). Short or extra pieces show on the manifest.
+   Moving cargo over the ship's side on the tablet (*Discharged*, *Straight onto truck*, *Loaded on vessel*)
+   records it as tallied. The **Stevedore tally** buttons on the manifest print RMC's Stevedoring Report Form
+   for discharge and for load (backloads go on the load form): containers with size, type (GP, HC, RF, TT,
+   ISO, OT, FR), status, OOG and weight, then break bulk with quantity, dimensions, CBM and weight.
    Stopping a machine asks for the engine hours, fuel supplied, breakdown hours and the off-hire and
    lashing checks. Each docket on the **Machinery dockets** tab prints as RMC's Daily Plant & Equipment Docket.
 5. **Operational report** tab: the vessel operational report (VOR) by day, the clerk in charge and the

@@ -7,7 +7,7 @@
    the app keeps its own copy of the lists in the browser database.
    ===================================================================== */
 const SCOPE = new URL(self.registration.scope).pathname;
-const CACHE_BASE = "rmc-wharf:" + SCOPE + ":", CACHE = CACHE_BASE + "v5";
+const CACHE_BASE = "rmc-wharf:" + SCOPE + ":", CACHE = CACHE_BASE + "v6";
 const NEVER = /(^|\.)(graph\.microsoft\.com|login\.microsoftonline\.com|sharepoint\.com|amazonaws\.com|on\.aws)$/i;
 
 self.addEventListener("install", () => self.skipWaiting());

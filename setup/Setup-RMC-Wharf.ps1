@@ -148,7 +148,7 @@ Ensure-AppList "${Prefix}Calls" "Vessel calls - berth applications, berth and la
 # Manifest lines: containers and breakbulk, with dimensions, consignee, laydown and dates on / off the wharf.
 # MeasureRef, PhotoFile, Lat, Lng come from the RMC Cargo Measure phone app's CSV.
 Ensure-AppList "${Prefix}Cargo" "Manifest lines - containers and breakbulk on each vessel call, and on the laydown" "Marks / container no" `
-    @("Description","Direction","CargoKind","Size","Box","DG","Oversize","CargoState","Truck","DateIn","DateOut","Source","RecordRef","MeasuredAt","PhotoFile","Lat","Lng","GpsAccuracy","HandlingInvoiceRef","StorageBilledTo","NoHandling","DDNo","ReceivedBy","ReceivedAt","DDPhoto") `
+    @("Description","Direction","CargoKind","Size","Box","DG","Oversize","CargoState","Truck","DateIn","DateOut","Source","RecordRef","MeasuredAt","PhotoFile","Lat","Lng","GpsAccuracy","HandlingInvoiceRef","StorageBilledTo","NoHandling","DDNo","ReceivedBy","ReceivedAt","DDPhoto","ContType","OOG","TalliedAt","TalliedBy") `
     @("Qty","LengthM","WidthM","HeightM","M3","Kg","RT","ReceivedQty") @("Notes","ReceivalNote") `
     @("CallRef","ConsigneeRef","LaydownRef","MeasureRef")
 

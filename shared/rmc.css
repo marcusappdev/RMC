@@ -239,3 +239,35 @@ a.kpi{display:block;text-decoration:none;color:inherit}
 body[data-print="label"] .qlabel{page:qlabel}
 .qplate{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2mm;border:2px solid #000;border-radius:8px;padding:5mm;background:#fff;color:#000;height:88mm;box-sizing:border-box;break-inside:avoid}
 .qplate .qcode{flex:0 0 50mm;width:50mm;height:50mm}
+
+/* ---------- phone view (rmc-phone.js): under 600px wide ---------- */
+body.phone header{flex-wrap:nowrap;padding:6px 12px 9px;gap:8px}
+body.phone .logo img{height:34px}
+body.phone .logo{flex:1;min-width:0;margin-right:0}body.phone .logo span{min-width:0}
+body.phone .logo b{font-size:14px;overflow:hidden;text-overflow:ellipsis}
+body.phone .logo i{display:none}
+body.phone .who{gap:8px;flex-wrap:nowrap}
+body.phone .who>span,body.phone #soBtn{display:none}
+body.phone nav{position:fixed;left:0;right:0;bottom:0;z-index:20;background:#fff;flex-wrap:nowrap;gap:0;justify-content:space-around;
+  padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -2px 10px rgba(0,71,105,.15);border-top:3px solid var(--teal)}
+body.phone nav a{flex:1;display:flex;flex-direction:column;align-items:center;font-size:12px;padding:5px 2px;border-radius:8px;position:relative;min-height:48px;justify-content:center}
+body.phone nav a .pi{font-size:20px;line-height:1.1}
+body.phone nav a.on{box-shadow:none}
+body.phone nav .pn{position:absolute;top:2px;right:18%;background:var(--bad);color:#fff;border-radius:999px;font-size:10px;padding:0 5px}
+body.phone main{padding:10px 10px 86px}
+body.phone .card{padding:12px 12px;overflow-x:auto}
+body.phone .card>h3:first-child,body.phone .card>.bar:first-child{margin:-12px -12px 12px;padding-left:12px}
+body.phone .grid2,body.phone .grid3{grid-template-columns:1fr}
+body.phone .kpis{grid-template-columns:1fr 1fr}
+body.phone dialog{width:96vw;max-width:96vw}
+.plist{display:flex;flex-direction:column;gap:8px}
+.pcard{display:block;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:9px 11px;color:inherit;text-decoration:none}
+a.pcard:active{background:#e3f3f4}
+.pcard .pt{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.pbtns{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.pbtns .btn{padding:9px 12px}
+.ptoday{margin:2px 2px 8px;color:var(--brand)}
+.pcall{margin:0 2px 10px}.pcall h2{margin-bottom:2px}
+.pkv{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+.pkpi{display:block;color:inherit;text-decoration:none}.pkpi b{font-size:20px;color:var(--brand)}
+details summary{cursor:pointer;color:var(--brand);font-weight:600;margin:4px 0 8px}

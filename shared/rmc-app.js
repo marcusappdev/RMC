@@ -179,6 +179,7 @@ const PAGES = {};      // filled by rmc-ops.js and rmc-money.js: route -> { page
 function renderNav() {
   $("#logo").innerHTML = `<img src="assets/lighthouse.png" alt=""><span><b>${esc(BRAND.COMPANY)}${DEMO ? "<small>DEMO</small>" : ""}</b><i>Wharf operations</i></span>`;
   const cur = { call: "calls", invoice: "invoices" }[S.route] ?? S.route;
+  if (typeof isPhone === "function" && isPhone()) { $("#nav").innerHTML = phoneNav(); renderWho(); return; }
   $("#nav").innerHTML = NAV.filter(n => n[2]()).map(([k, label]) => `<a href="#/${k}" class="${k === cur ? "on" : ""}">${label}</a>`).join("");
   renderWho();
 }
@@ -198,16 +199,16 @@ function route(quiet) {
   if (quiet && (document.querySelector("dialog[open]") || S.busy)) return;          // don't redraw under an open form
   if (quiet && S.route === "invoice" && S.dirty) return;
   S.route = next; S.param = param; S.sub = sub;
-  const p = PAGES[next];
+  const p = (typeof phoneRoute === "function" && phoneRoute(next)) || PAGES[next];
   if (!p || !p.allowed()) { if (next) { location.hash = "#/"; return; } }
   renderNav();
   p.page();
 }
 function banners() {
-  let h = typeof alertBanners === "function" ? alertBanners() : "";
+  let h = (typeof phoneBanner === "function" ? phoneBanner() : "") + (typeof alertBanners === "function" ? alertBanners() : "");
   if (DEMO) h += `<div class="banner info"><b>Demo mode</b> - nothing goes to Microsoft or SharePoint; everything stays in this browser. Add <code>?role=Office</code>, <code>?role=LoadMaster</code> or <code>?role=Viewer</code> to the address to try other roles.</div>`;
   if (S.roleSource === "setup") h += `<div class="banner">First-run set-up: nobody is an Admin yet, so you have the Admin view. Open <a href="#/staff"><b>Staff</b></a>, add yourself as <b>Admin</b>, then add everyone else.</div>`;
-  if (canMoney() && !D.rates.some(r => RMCBill.num(r.Rate) > 0)) h += `<div class="banner">The pricebook has no rates yet. An Admin loads them on the <a href="#/pricebook"><b>Pricebook</b></a> page with <b>Import rates (CSV)</b>.</div>`;
+  if (canMoney() && !(typeof isPhone === "function" && isPhone()) && !D.rates.some(r => RMCBill.num(r.Rate) > 0)) h += `<div class="banner">The pricebook has no rates yet. An Admin loads them on the <a href="#/pricebook"><b>Pricebook</b></a> page with <b>Import rates (CSV)</b>.</div>`;
   if (SKIPPED.size) h += `<div class="banner err">SharePoint doesn't have these columns yet, so they were <b>not saved</b>: <b>${[...SKIPPED].map(esc).join(", ")}</b>. Run the set-up script (setup/Setup-RMC-Wharf.ps1), then re-enter them.</div>`;
   if (S.missing.length) h += `<div class="banner err">Not set up on the SharePoint site yet: <b>${S.missing.map(esc).join(", ")}</b>. Run the set-up script (setup/Setup-RMC-Wharf.ps1).</div>`;
   if (D.offlineCopy) h += `<div class="banner">Working offline - showing the copy saved on this device${D.at ? " at " + esc(localStamp(D.at)) : ""}. New work is kept on this device and sent when the connection is back.</div>`;

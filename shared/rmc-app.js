@@ -16,7 +16,7 @@ const ROLES = RMC_ROLES;
 const S = { role: "", roleSource: "", route: "", param: "", sub: "", missing: [], loadErr: null, filter: "", q: "" };
 let D = { at: "", offlineCopy: false };
 const KINDS = ["staff", "clients", "vessels", "berths", "laydowns", "equipment", "calls", "cargo", "dockets", "timesheets", "provisions",
-  "rates", "clientRates", "invoices", "settings", "opsLog", "events"];
+  "rates", "clientRates", "invoices", "settings", "opsLog", "events", "alerts"];
 KINDS.forEach(k => D[k] = []);
 const is = (...r) => r.includes(S.role);
 const canOps = () => is("Admin", "Office", "LoadMaster");
@@ -55,6 +55,7 @@ async function start() {
   window.addEventListener("hashchange", () => route());
   route();
   flushSoon(800);
+  if (typeof startAlerts === "function") startAlerts();
 }
 
 const LOGOS = `<div class="logos"><img src="assets/rmcpkw-logo.png" alt="RMC Port Kennedy Wharf"><img src="assets/rmc-png-logo.png" alt="RMC PNG Ltd"></div>`;
@@ -104,12 +105,15 @@ function mergeLocal(k, ref, fields) {
   return row;
 }
 /* Save: on screen at once, to SharePoint through the queue */
+const SAVE_HOOKS = [];   // (kind, row before, row after, label) - used by the in-app alerts
 async function save(k, ref, fields, label) {
   ref ||= newRef();
+  const before = { ...(D[k].find(r => r.ClientRef === ref) || {}) };
   const f = { ...fields, ClientRef: ref };
   if (!f.Title && !D[k].find(r => r.ClientRef === ref)?.Title) f.Title = f.StaffName || f.Description || f.Kind || "-";   // SharePoint's Title is required
   const row = mergeLocal(k, ref, f);
   await enqueue({ kind: "upsert", list: LISTS[k], ref, fields: f, label: label || `${k}: ${fields.Title || ""}` });
+  for (const h of SAVE_HOOKS) { try { h(k, before, row, label || ""); } catch (e) { console.warn("save hook", e); } }
   return row;
 }
 async function remove(k, ref, label) {
@@ -181,7 +185,7 @@ function renderWho() {
   const on = online(), w = SYNC.waiting;
   const txt = SYNC.error ? `Sync problem${w ? " · " + w : ""}` : on ? (w ? `Sending ${w}…` : "Online") : `Offline${w ? " · " + w + " waiting" : ""}`;
   el.innerHTML = `<button class="sync ${SYNC.error ? "err" : on ? "" : "off"}" id="syncBtn" title="Changes waiting to go to SharePoint">${txt}</button>
-    <span>${esc(account?.name || me())}</span><span class="pill">${esc(S.role)}</span><button id="soBtn">Sign out</button>`;
+    ${typeof bellHTML === "function" ? bellHTML() : ""}<span>${esc(account?.name || me())}</span><span class="pill">${esc(S.role)}</span><button id="soBtn">Sign out</button>`;
   $("#syncBtn").onclick = openSyncPanel; $("#soBtn").onclick = signOut;
 }
 window.addEventListener("online", () => renderWho());
@@ -198,7 +202,7 @@ function route(quiet) {
   p.page();
 }
 function banners() {
-  let h = "";
+  let h = typeof alertBanners === "function" ? alertBanners() : "";
   if (DEMO) h += `<div class="banner info"><b>Demo mode</b> - nothing goes to Microsoft or SharePoint; everything stays in this browser. Add <code>?role=Office</code>, <code>?role=LoadMaster</code> or <code>?role=Viewer</code> to the address to try other roles.</div>`;
   if (S.roleSource === "setup") h += `<div class="banner">First-run set-up: nobody is an Admin yet, so you have the Admin view. Open <a href="#/staff"><b>Staff</b></a>, add yourself as <b>Admin</b>, then add everyone else.</div>`;
   if (canMoney() && !D.rates.some(r => RMCBill.num(r.Rate) > 0)) h += `<div class="banner">The pricebook has no rates yet. An Admin loads them on the <a href="#/pricebook"><b>Pricebook</b></a> page with <b>Import rates (CSV)</b>.</div>`;

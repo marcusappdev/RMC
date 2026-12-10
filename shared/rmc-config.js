@@ -135,4 +135,23 @@ const RMC_CHOICES = {
 const RMC_TABLET = { TIMER_WARN_HOURS: 10, STATUS_TITLE: "Cargo at Kennedy Wharf",
   CHECK_DUE_HOURS: 24 };   // call checklist "before" items show as due this many hours before the ETA
 
-if (typeof module !== "undefined") module.exports = { RMC_TENANT, RMC_BRAND, RMC_ISSUER, RMC_RULES, RMC_ROLES, RMC_CHOICES, RMC_TABLET };
+/* In-app alerts: kind -> [what it's called, level (info | ok | warn | bad), the roles that see it].
+   Change the roles here to send an alert to different people. POLL_SECONDS: how often an open app
+   checks SharePoint for new alerts (and raises the time-based ones: cut-off, storage, checklist). */
+const RMC_ALERTS = {
+  POLL_SECONDS: 60,
+  KINDS: {
+    arrived:   ["Vessel arrived", "info", "Admin,Office,LoadMaster"],
+    shifted:   ["Vessel ramped / shifted", "info", "Admin,Office,LoadMaster"],
+    departed:  ["Vessel departed", "info", "Admin,Office,LoadMaster"],
+    ready:     ["Ready to load", "ok", "Office,LoadMaster"],
+    cutoff:    ["Cargo still to come at cut-off", "warn", "Admin,Office,LoadMaster"],
+    loadEarly: ["Loading started without all cargo", "warn", "Admin,Office"],
+    delay:     ["Chargeable delay / standby", "warn", "Admin,Office"],
+    shortship: ["Sailed with cargo left on the wharf", "warn", "Admin,Office"],
+    storage:   ["Cargo past free storage", "warn", "Office"],
+    fault:     ["Cargo fault", "bad", "Admin,Office,LoadMaster"],
+    breakdown: ["Equipment breakdown / defect", "bad", "Admin,Office,LoadMaster"],
+    checklist: ["Call checklist due", "warn", "Office"] } };
+
+if (typeof module !== "undefined") module.exports = { RMC_TENANT, RMC_BRAND, RMC_ISSUER, RMC_RULES, RMC_ROLES, RMC_CHOICES, RMC_TABLET, RMC_ALERTS };

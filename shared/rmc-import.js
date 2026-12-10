@@ -148,6 +148,24 @@
     }));
   }
 
-  const api = { parseCSV, objects, fromCargoMeasure, fromPastedManifest, ratesFromCSV };
+  /* SharePoint column names -> the app's names. The set-up script names some columns in a way
+     SharePoint stores under another internal name (M3 -> OData__x004d_3 and so on), so the app
+     translates those. SharePoint's own columns are never translated: the script relabels Title
+     ("Name", "Berth", "Area"...), and translating Title away left berth, client and laydown names
+     blank. A label that is another column's real name is skipped too, so nothing is overwritten. */
+  const SP_OWN = new Set(["Title", "LinkTitle", "LinkTitleNoMenu", "ID", "Created", "Modified", "Author", "Editor",
+    "ContentType", "Attachments", "Edit", "DocIcon", "ItemChildCount", "FolderChildCount", "AppAuthor", "AppEditor", "ComplianceAssetId"]);
+  function columnMap(columns) {
+    const toSP = {}, fromSP = {}, names = new Set((columns || []).map(c => c && c.name));
+    for (const c of columns || []) {
+      if (!c || !c.name || !c.displayName || c.name === c.displayName) continue;
+      if (SP_OWN.has(c.name) || c.name.startsWith("_") || c.readOnly) continue;
+      if (!/^[A-Za-z][A-Za-z0-9]*$/.test(c.displayName) || names.has(c.displayName)) continue;
+      toSP[c.displayName] = c.name; fromSP[c.name] = c.displayName;
+    }
+    return { toSP, fromSP };
+  }
+
+  const api = { parseCSV, objects, fromCargoMeasure, fromPastedManifest, ratesFromCSV, columnMap };
   if (typeof module !== "undefined") module.exports = api; else root.RMCImport = api;
 })(typeof window !== "undefined" ? window : globalThis);

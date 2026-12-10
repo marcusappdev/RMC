@@ -128,10 +128,8 @@ async function colsOf(list) {
   if (DEMO) return null;
   if (COLS[list] === undefined) {
     try {
-      const j = await graph(`/sites/${siteId}/lists/${list}/columns?$select=name,displayName&$top=500`);
-      const toSP = {}, fromSP = {};
-      for (const c of j.value || []) if (c.name && c.displayName && c.name !== c.displayName && /^[A-Za-z][A-Za-z0-9]*$/.test(c.displayName)) { toSP[c.displayName] = c.name; fromSP[c.name] = c.displayName; }
-      COLS[list] = { toSP, fromSP };
+      const j = await graph(`/sites/${siteId}/lists/${list}/columns?$select=name,displayName,readOnly&$top=500`);
+      COLS[list] = RMCImport.columnMap(j.value);
     } catch (e) { if (isNetErr(e)) throw e; COLS[list] = null; }
   }
   return COLS[list];

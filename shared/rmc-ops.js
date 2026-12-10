@@ -22,6 +22,7 @@ const cargoArea = c => c.CargoKind === "Container" ? (String(c.Size) === "40" ? 
 const freeInfo = c => RMCBill.storageDays(c.DateIn, c.DateOut, today());
 const billToOf = c => c.ConsigneeRef || callOf(c.CallRef)?.OwnerRef;
 const CONT_TYPES = CHOICES.CONT_TYPES;
+const eqName = e => e ? (e.AssetId ? `${e.Title} (${e.AssetId})` : e.Title) : "";
 
 /* ---------------- Today ---------------- */
 PAGES[""] = { allowed: () => true, page: () => {
@@ -332,12 +333,12 @@ async function editDocket(k, c) {
     onDelete: k && !k.InvoiceRef && canOps() ? () => remove("dockets", k.ClientRef).then(() => route()) : null });
   if (!v) return;
   v.RateCode = byRef("equipment", v.EquipRef)?.RateCode || "";
-  if (!k) { v.Title = RMCBill.nextNumber(D.dockets.map(x => x.Title), "DK", 5); v.CallRef = c.ClientRef; v.EnteredBy = me(); }
+  if (!k) { v.Title = RMCBill.nextNumber(D.dockets.map(x => x.Title), "DK", 5); v.CallRef = c?.ClientRef || ""; v.EnteredBy = me(); }
   await save("dockets", k?.ClientRef, v, `Docket ${v.Title || k.Title}`); route();
 }
 /* ---------------- Daily plant & equipment docket (printout) ---------------- */
 PAGES.docket = { allowed: () => true, page: () => {
-  const k = byRef("dockets", S.param); if (!k) { page(`<div class="card empty">That docket isn't here.</div>`); return; }
+  const k = byRef("dockets", S.param); if (!k) { page(`<div class="card empty">That docket isn't here.</div>`); return; }   // also yard work with no vessel call
   docketPrint(k);
 } };
 function docketPrint(k) {
@@ -348,11 +349,11 @@ function docketPrint(k) {
   const m = RMCBill.minutesBetween(k.StartAt, k.EndAt);
   const rem = [k.Activity, ...String(k.Notes || "").split(/\n/)].filter(x => String(x || "").trim());
   const row = (a, b) => `<div>${a}</div><div>${b ?? ""}</div>`;
-  $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="#/call/${esc(k.CallRef)}/dockets">Back</a><button class="btn primary" onclick="print()">Print / save as PDF</button></div>
+  $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="${k.CallRef ? `#/call/${esc(k.CallRef)}/dockets` : "#/report"}">Back</a><button class="btn primary" onclick="print()">Print / save as PDF</button></div>
     <div class="inv docket">
       <div class="ihead"><div><img class="ilogo" src="assets/rmc-png-logo.png" alt=""></div><div class="title">RMC DAILY PLANT &amp; EQUIPMENT DOCKET<div style="font-size:16px">RMC DOCKET# ${esc(k.Title)}</div></div></div>
       <div class="iblocks">
-        <div class="kv">${row("Customer", esc(cust))}${row("Plant / equipment ID", esc(eq.Title))}${row("Operator / driver", esc(k.Operator))}
+        <div class="kv">${row("Customer", esc(cust))}${row("Plant / equipment ID", esc(eqName(eq)))}${row("Operator / driver", esc(k.Operator))}
           ${row("Project name / number", esc(k.Project || (c ? `${vesselOf(c)?.Title || ""} ${c.Title}` : "")))}${row("Date", esc(fmtDate(k.StartAt)))}
           ${row("Start / stop", `${esc(fmtDT(k.StartAt))} - ${esc(fmtDT(k.EndAt))}`)}${row("Fuel supplied (ltrs)", esc(k.FuelLitres))}${row("Repair (hours)", esc(k.RepairHours))}${row("Break down (hours)", esc(k.BreakdownHours))}</div>
         <div><div class="kv">${row("Engine hours (start)", esc(k.EngineStart))}${row("Engine hours (finish)", esc(k.EngineFinish))}${row("Total hours", engineHours(k))}</div>
@@ -779,14 +780,20 @@ PAGES.report = { allowed: () => true, page: () => {
   const people = [...new Set(ts.map(t => t.StaffName))].sort();
   const days = [...new Set([...ts.map(t => String(t.StartAt).slice(0, 10)), ...logs.map(l => l.LogDate)])].sort();
   const task = t => t.CallRef ? `${vesselOf(callOf(t.CallRef))?.Title || ""} ${callOf(t.CallRef)?.Title || ""}` : (t.Notes || "Yard");
+  const dks = D.dockets.filter(k => inP(k.StartAt) && k.EndAt).sort((a, b) => String(a.StartAt).localeCompare(String(b.StartAt)));
+  const eqs = D.equipment.filter(e => e.Active !== "No").sort((a, b) => String(a.Title).localeCompare(String(b.Title)));
+  const useHrs = k => engineHours(k) !== "" ? engineHours(k) : RMCBill.minutesBetween(k.StartAt, k.EndAt) / 60;
+  const dkTask = k => [k.Activity, k.CallRef ? callName(callOf(k.CallRef)) : "", !k.CallRef && k.BillToRef ? nameOf("clients", k.BillToRef) : ""].filter(Boolean).join(" · ") || "Yard";
   page(`<div class="card noprint"><div class="bar"><h3>Wharf operations report &amp; POB tracker</h3><span class="grow"></span>
       <label style="margin:0">From <input type="date" id="rf" value="${from}"></label><label style="margin:0">To <input type="date" id="rt" value="${to}"></label>
-      ${canOps() ? `<button class="btn" id="addLog">Add to the ops log</button><button class="btn" id="addYard">Add yard time (no vessel)</button>` : ""}<button class="btn primary" onclick="print()">Print</button></div></div>
+      ${canOps() ? `<button class="btn" id="addLog">Add to the ops log</button><button class="btn" id="addYard">Add yard time (no vessel)</button><button class="btn" id="addEquip">Add equipment use (no vessel)</button>` : ""}<button class="btn primary" onclick="print()">Print</button></div></div>
     <div class="card"><h3>Payroll timesheet summary · ${esc(fmtDate(from))} - ${esc(fmtDate(to))}</h3>
-      ${people.length ? `<table><thead><tr><th>Staff name</th><th class="num">Total hours worked</th><th class="num">No of days worked</th><th class="num">Charged to clients (h)</th></tr></thead><tbody>
+      ${people.length ? `<table><thead><tr><th>Staff name</th><th class="num">Total hours worked</th><th>Pay period coverage</th><th class="num">No of days worked</th><th class="num">Charged to clients (h)</th><th>Verified status</th></tr></thead><tbody>
         ${people.map(n => { const mine = ts.filter(t => t.StaffName === n), h = mine.reduce((s, t) => s + hrs(t), 0), b = mine.filter(t => t.Billable !== "No").reduce((s, t) => s + hrs(t), 0);
-          return `<tr><td>${esc(n)}</td><td class="num">${h.toFixed(2)}</td><td class="num">${(h / CHOICES.HOURS_PER_DAY).toFixed(1)}</td><td class="num">${b.toFixed(2)}</td></tr>`; }).join("")}
-        <tr class="sub"><td>Grand total logged</td><td class="num">${ts.reduce((s, t) => s + hrs(t), 0).toFixed(2)}</td><td></td><td></td></tr></tbody></table>` : `<div class="empty">No time recorded in this period.</div>`}</div>
+          const ver = mine.filter(t => RMCBill.yes(t.Verified)).length, st = ver === mine.length ? "Verified" : ver ? "Part verified" : "Pending";
+          return `<tr><td>${esc(n)}</td><td class="num">${h.toFixed(2)}</td><td>${esc(fmtDate(from))} - ${esc(fmtDate(to))}</td><td class="num">${(h / CHOICES.HOURS_PER_DAY).toFixed(1)}</td><td class="num">${b.toFixed(2)}</td>
+            <td>${tag(st, { Verified: "ok", "Part verified": "warn", Pending: "" }[st])}${st !== "Verified" && canMoney() ? ` <button class="btn sm noprint" data-verify="${esc(n)}">Verify</button>` : ""}</td></tr>`; }).join("")}
+        <tr class="sub"><td>Grand total logged</td><td class="num">${ts.reduce((s, t) => s + hrs(t), 0).toFixed(2)}</td><td></td><td></td><td></td><td></td></tr></tbody></table>` : `<div class="empty">No time recorded in this period.</div>`}</div>
     <div class="card"><h3>Operational summary</h3>${days.length ? `<table><thead><tr><th>Date</th><th class="num">Personnel on board</th><th class="num">Tasks logged</th><th>Vessel / status highlight</th></tr></thead><tbody>
       ${days.map(d => `<tr><td>${esc(fmtDate(d))}</td><td class="num">${new Set(ts.filter(t => String(t.StartAt).startsWith(d)).map(t => t.StaffName)).size}</td>
         <td class="num">${logs.filter(l => l.LogDate === d).length}</td><td>${esc([...new Set(logs.filter(l => l.LogDate === d).map(l => l.Title))].join(", "))}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Nothing in this period.</div>`}</div>
@@ -794,7 +801,23 @@ PAGES.report = { allowed: () => true, page: () => {
       ${logs.map(l => `<tr class="go" data-log="${esc(l.ClientRef)}"><td>${esc(fmtDate(l.LogDate))}</td><td>${esc(l.Title)}</td><td>${esc(l.Voyage || callOf(l.CallRef)?.Title || "")}</td><td>${esc(nameOf("clients", l.OperatorRef))}</td>
         <td>${esc(l.OperationType)}</td><td>${esc(l.Details)}</td><td>${tag(l.OpsStatus || "Ongoing", { Completed: "ok", Hold: "bad", Ongoing: "info" }[l.OpsStatus] || "info")}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No log entries in this period.</div>`}</div>
     <div class="card"><h3>Daily wharf personnel on board (POB) &amp; shift log</h3>${ts.length ? `<table><thead><tr><th>Date</th><th>Staff name</th><th>Assigned vessel / task</th><th>Start</th><th>End</th><th class="num">Total hours</th></tr></thead><tbody>
-      ${ts.map(t => `<tr><td>${esc(fmtDate(t.StartAt))}</td><td>${esc(t.StaffName)}</td><td>${esc(task(t))}</td><td>${esc(String(t.StartAt).slice(11, 16))}</td><td>${esc(String(t.EndAt).slice(11, 16))}</td><td class="num">${hrs(t).toFixed(2)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No shifts in this period.</div>`}</div>`);
+      ${ts.map(t => `<tr><td>${esc(fmtDate(t.StartAt))}</td><td>${esc(t.StaffName)}</td><td>${esc(task(t))}</td><td>${esc(String(t.StartAt).slice(11, 16))}</td><td>${esc(String(t.EndAt).slice(11, 16))}</td><td class="num">${hrs(t).toFixed(2)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No shifts in this period.</div>`}</div>
+    <div class="card"><h3>Equipment usage log</h3>${dks.length ? `<table><thead><tr><th>Date</th><th>Equipment ID</th><th>Assigned vessel / task allocation</th><th class="num">Start hours (meter)</th><th class="num">End hours (meter)</th><th class="num">Total hours</th></tr></thead><tbody>
+      ${dks.map(k => `<tr class="go" data-dku="${esc(k.ClientRef)}"><td>${esc(fmtDate(k.StartAt))}</td><td>${esc(eqName(byRef("equipment", k.EquipRef)))}</td><td>${esc(dkTask(k))}</td>
+        <td class="num">${esc(k.EngineStart ?? "")}</td><td class="num">${esc(k.EngineFinish ?? "")}</td><td class="num">${useHrs(k).toFixed(1)}${engineHours(k) === "" ? ' <span class="small muted" title="No hour meter readings - clock time">clock</span>' : ""}</td></tr>`).join("")}
+      <tr class="sub"><td colspan="5">Total logged hours</td><td class="num">${dks.reduce((s, k) => s + useHrs(k), 0).toFixed(1)}</td></tr></tbody></table>` : `<div class="empty">No equipment use in this period.</div>`}</div>
+    <div class="card"><h3>Equipment log summary</h3><table><thead><tr><th>Equipment ID / description</th><th class="num">Total hours this period</th><th class="num">Active operational days</th><th>Utilisation status</th></tr></thead><tbody>
+      ${eqs.map(e => { const mine = dks.filter(k => k.EquipRef === e.ClientRef), h = mine.reduce((s, k) => s + useHrs(k), 0), d = new Set(mine.map(k => String(k.StartAt).slice(0, 10))).size;
+        return `<tr><td>${esc(eqName(e))}</td><td class="num">${h.toFixed(1)}</td><td class="num">${d}</td><td>${d ? tag("Active", "ok") : tag("Standby", "")}</td></tr>`; }).join("")}
+      <tr class="sub"><td>Grand total fleet hours</td><td class="num">${dks.reduce((s, k) => s + useHrs(k), 0).toFixed(1)}</td><td></td><td></td></tr></tbody></table></div>`);
+  $$("[data-verify]").forEach(b => b.onclick = async () => {
+    const mine = ts.filter(t => t.StaffName === b.dataset.verify && !RMCBill.yes(t.Verified));
+    if (!(await ask(`Mark ${mine.length} timesheet${mine.length === 1 ? "" : "s"} for ${b.dataset.verify} (${fmtDate(from)} - ${fmtDate(to)}) as verified?`, { yes: "Verify" }))) return;
+    for (const t of mine) await save("timesheets", t.ClientRef, { Verified: "Yes", VerifiedBy: me(), VerifiedAt: nowStamp() }, `Verified ${t.StaffName}`);
+    route();
+  });
+  $$("[data-dku]").forEach(tr => tr.onclick = () => { const k = byRef("dockets", tr.dataset.dku); editDocket(k, callOf(k.CallRef)); });
+  const ae = $("#addEquip"); if (ae) ae.onclick = () => editDocket(null, null);
   $("#rf").onchange = e => { S.repFrom = e.target.value; route(); };
   $("#rt").onchange = e => { S.repTo = e.target.value; route(); };
   const editLog = async l => {

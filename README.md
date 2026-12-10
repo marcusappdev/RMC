@@ -52,6 +52,15 @@ Admin gets the Admin view to set things up.
 The role only decides which screens open. **Who can read or change the data is decided by
 SharePoint**: only members of the *RMC Wharf Office* group have access to the site.
 
+## Wharf operations report (Ops report)
+
+The same sections as Joshua's fortnightly *RMCPK Wharf Operations Report & POB Tracker*: payroll timesheet
+summary (with pay period and verified status; Office verifies each person's timesheets), operational summary,
+vessel operations and cargo receivals log, daily POB and shift log, **equipment usage log** (from the
+dockets: hour meter start and end, or clock time when there are no readings) and **equipment log summary**
+(hours, active days, Active / Standby for every machine). Yard work with no vessel call is added with
+*Add yard time* and *Add equipment use (no vessel)*.
+
 ## How a vessel call works
 
 1. **Berth application**: vessel, who pays the vessel charges (the shipowner or charterer),

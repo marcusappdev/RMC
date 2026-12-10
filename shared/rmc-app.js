@@ -304,9 +304,9 @@ const SCHEMA = {
     ["Title", "Name", "text", null, { required: true }], ["AreaType", "Type", "sel", ["Open", "Covered", "DG"]], ["AreaM2", "Area (m2)", "num"], ["Active", "In use", "yn", null, { def: "Yes" }], ["Notes", "Notes", "note"]],
     cols: [["Title", "Area"], ["AreaType", "Type"], ["AreaM2", "m2", "num"], ["Active", "In use"]] },
   equipment: { label: "Equipment", list: "equipment", fields: [
-    ["Title", "Name", "text", null, { required: true }], ["EquipType", "Type", "sel", CHOICES.EQUIP_TYPES], ["Owner", "Owned by", "sel", ["RMC", "Subcontract"]],
+    ["Title", "Name", "text", null, { required: true }], ["AssetId", "Equipment ID (e.g. FK01)"], ["EquipType", "Type", "sel", CHOICES.EQUIP_TYPES], ["Owner", "Owned by", "sel", ["RMC", "Subcontract"]],
     ["Supplier", "Subcontractor (when subcontracted)"], ["RateCode", "Pricebook code", "code"], ["Active", "In use", "yn", null, { def: "Yes" }], ["Notes", "Notes", "note"]],
-    cols: [["Title", "Equipment"], ["EquipType", "Type"], ["Owner", "Owner"], ["Supplier", "Subcontractor"], ["RateCode", "Code"], ["Active", "In use"]] },
+    cols: [["Title", "Equipment"], ["AssetId", "ID"], ["EquipType", "Type"], ["Owner", "Owner"], ["Supplier", "Subcontractor"], ["RateCode", "Code"], ["Active", "In use"]] },
   staff: { label: "Staff member", list: "staff", fields: [
     ["Title", "Name", "text", null, { required: true }], ["Email", "Microsoft sign-in (blank = timesheets only, no app access)"], ["HubRole", "Role in the app", "sel", [["", "No app access"], ...ROLES.map(r => [r, r])]],
     ["RateCode", "Usual trade (labour code)", "code", r => /^LAB-/.test(r.Title)], ["StaffStatus", "Status", "sel", ["Active", "Left"]]],

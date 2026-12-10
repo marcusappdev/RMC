@@ -141,7 +141,7 @@ Pause-Step "STEP 3 of 5 - Create the operations lists (calls, cargo, dockets, ti
 
 # Vessel calls: berth application -> allocation -> arrival / departure. Services and Extras are JSON.
 Ensure-AppList "${Prefix}Calls" "Vessel calls - berth applications, berth and laydown allocation, arrival and departure" "Call no" `
-    @("Applicant","ApplicantPhone","Purpose","CallStatus","ETA","ETD","ATA","ATD","LastPort","NextPort","DGOnBoard","ShoreCrane","VesselInvoiceRef","Voyage","VORClerk","VORRep",
+    @("Applicant","ApplicantPhone","Purpose","CallStatus","ETA","ETD","ATA","ATD","LastPort","NextPort","DGOnBoard","ShoreCrane","VesselInvoiceRef","Voyage","VORClerk","VORRep","LoadFrom","CargoCutoff",
       "ApplicantPhoneAH","SecurityOfficer","SecurityPhone","SecurityLevel","GasFree","InertGas","InertGasOK","BerthSide","LineBoats","Pilot","MasterExempt",
       "BowThruster","SternThruster","OversizeCargo","BunkerSupplier","WaterSupplier","WasteType","EngineImmob","HotWorks","OtherServices","TermsAgreed") `
     @("LOA","DischargeTEU","LoadTEU","DischargeBB","LoadBB","DischargeFEU","LoadFEU","DischargeLiquidT","LoadLiquidT","Tugs") @("Services","Extras","Notes") `
@@ -150,7 +150,7 @@ Ensure-AppList "${Prefix}Calls" "Vessel calls - berth applications, berth and la
 # Manifest lines: containers and breakbulk, with dimensions, consignee, laydown and dates on / off the wharf.
 # MeasureRef, PhotoFile, Lat, Lng come from the RMC Cargo Measure phone app's CSV.
 Ensure-AppList "${Prefix}Cargo" "Manifest lines - containers and breakbulk on each vessel call, and on the laydown" "Marks / container no" `
-    @("Description","Direction","CargoKind","Size","Box","DG","Oversize","CargoState","Truck","DateIn","DateOut","Source","RecordRef","MeasuredAt","PhotoFile","Lat","Lng","GpsAccuracy","HandlingInvoiceRef","StorageBilledTo","NoHandling","DDNo","ReceivedBy","ReceivedAt","DDPhoto","ContType","OOG","TalliedAt","TalliedBy") `
+    @("Description","Direction","CargoKind","Size","Box","DG","Oversize","CargoState","Truck","DateIn","DateOut","Source","RecordRef","MeasuredAt","PhotoFile","Lat","Lng","GpsAccuracy","HandlingInvoiceRef","StorageBilledTo","NoHandling","DDNo","ReceivedBy","ReceivedAt","DDPhoto","ContType","OOG","TalliedAt","TalliedBy","ShortShipFrom","ShortShipRef") `
     @("Qty","LengthM","WidthM","HeightM","M3","Kg","RT","ReceivedQty") @("Notes","ReceivalNote") `
     @("CallRef","ConsigneeRef","LaydownRef","MeasureRef")
 

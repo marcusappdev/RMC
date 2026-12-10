@@ -170,6 +170,25 @@ body.tablet main{max-width:1100px}
 .inv.vor .vt td{vertical-align:top}
 .inv.vor .vt tr.day td{background:#f1f5f8;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .inv.vor .sig{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin:14px 0 6px;line-height:2}
+/* ops report printout: landscape A4, a title band, compact tables, sign-off line */
+.print-only{display:none}
+@page oprep{size:A4 landscape;margin:10mm}
+@media print{
+  .print-only{display:flex}
+  .oprep{page:oprep;font-size:11px}
+  .oprep .card{border:0;padding:0;margin:0 0 12px;break-inside:auto}
+  .oprep .card>h3:first-child{font-size:13px;margin-bottom:6px}
+  .oprep th,.oprep td{padding:3px 6px;font-size:10.5px}
+  .oprep thead{display:table-header-group}
+  .oprep tr{break-inside:avoid}
+  .oprep td:first-child{white-space:nowrap}
+  .oprep .tag{border:0;padding:0;background:none !important;font-size:10.5px}
+  .oprep .small.muted{font-size:9px}
+}
+.rephead{align-items:center;gap:16px;border-bottom:3px solid var(--brand);padding-bottom:6px;margin-bottom:10px}
+.rephead img{height:58px}
+.rephead h1{font-size:17px;margin:0;color:var(--brand)}
+.repsign{justify-content:space-between;gap:20px;margin-top:10px;font-size:11px;break-before:avoid}
 /* billing pack: each document on its own page */
 .pack .inv{margin-bottom:18px}
 @media print{ .pack .inv + .inv{break-before:page} }
@@ -187,3 +206,4 @@ body.tablet main{max-width:1100px}
 .inv.docket .tick{display:inline-block;width:16px;height:16px;border:1.5px solid #000;text-align:center;line-height:14px;font-weight:700;margin-right:4px;vertical-align:-3px}
 .inv.docket .vt{width:100%;margin-top:10px}
 .inv.docket .sigt td{height:34px}
+.nowrap{white-space:nowrap}

@@ -133,6 +133,27 @@ load cargo on the wharf; cargo past the free storage days; call checklist items
 due. Each is raised once (`DedupKey`). Kinds, levels and which roles see them
 are `RMC_ALERTS` in the config. Teams / SMS / web push could be added later.
 
+## QR codes on cargo
+
+- **Labels.** A call's manifest has *Print QR labels*: an A4 sheet, 2 across
+  and 4 down, one label for each unit still on the wharf or expected. After a
+  receival the app offers to print that unit's label on its own (100 x 75 mm,
+  for a label printer). A label shows the marks, consignee, call, size, weight,
+  DG/OOG and a QR code.
+- **Scan.** *Scan* (menu and tablet) uses the tablet's camera; you can also type
+  a container number. The QR holds a link to the app, so a phone's own camera
+  app opens it too. After sign-in the app returns to the scanned item.
+- **What a scan opens.** The unit, where it is, storage days (free until / days
+  charged), the charges so far for that unit (Office/Admin), and buttons:
+  Received, Discharged, Moved (to which laydown area, optionally charged at a
+  pricebook item), Loaded (asks first if cargo is still to come), Released to
+  truck, Damaged / fault (with a photo; raises an alert), Note. Each one is
+  logged with who, when and where in `RMC_CargoMoves`, and listed on the unit.
+- Chargeable moves go onto the call's charges, billed to the consignee
+  (or shipowner), and are marked once invoiced.
+- The QR generator and the fallback camera reader are in `shared/vendor/`
+  (MIT and Apache-2.0); Chrome on Android uses its built-in reader.
+
 ## How a vessel call works
 
 1. **Berth application**: vessel, who pays the vessel charges (the shipowner or charterer),

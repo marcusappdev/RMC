@@ -168,3 +168,14 @@ test("shore ramp charged per hour when the pricebook says so", () => {
   const l = r.lines.find(x => x.code === "BERTH-RAMP");
   assert.equal(l.qty, 10); assert.equal(l.amount, 200);
 });
+
+test("chargeable cargo moves (QR scans) bill once each to the cargo's consignee", () => {
+  const cargo = [{ ClientRef: "x1", Title: "ZZZU 1", ConsigneeRef: "con", CargoKind: "Container", Size: "20", Box: "FCL", CargoState: "Expected" }];
+  const moves = [{ ClientRef: "m1", CargoRef: "x1", Move: "Moved", Chargeable: "Yes", RateCode: "WHARF-MIN", MovedAt: "2026-08-29 10:00" },
+    { ClientRef: "m2", CargoRef: "x1", Move: "Moved", Chargeable: "No", RateCode: "WHARF-MIN" },
+    { ClientRef: "m3", CargoRef: "x1", Move: "Moved", Chargeable: "Yes", RateCode: "WHARF-MIN", InvoiceRef: "i1" }];
+  const r = B.callCharges(base({ call: { OwnerRef: "own", VesselInvoiceRef: "done" }, cargo, moves }));
+  const m = r.lines.filter(l => l.source === "move");
+  assert.equal(m.length, 1); assert.equal(m[0].billTo, "con"); assert.deepEqual(m[0].refs, ["m1"]);
+  assert.match(m[0].comment, /^Moved ZZZU 1 29\/08\/26/);
+});

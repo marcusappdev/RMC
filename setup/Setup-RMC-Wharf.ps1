@@ -7,7 +7,7 @@
 #    2. Creates the set-up lists:  RMC_Staff, RMC_Clients, RMC_Vessels, RMC_Berths,
 #       RMC_Laydowns, RMC_Equipment, RMC_Rates, RMC_ClientRates, RMC_Settings
 #    3. Creates the operations lists:  RMC_Calls, RMC_Cargo, RMC_Dockets, RMC_Timesheets,
-#       RMC_Provisions, RMC_OpsLog, RMC_Invoices, RMC_Activity, RMC_Alerts
+#       RMC_Provisions, RMC_OpsLog, RMC_Invoices, RMC_Activity, RMC_Alerts, RMC_CargoMoves
 #    4. Creates the library RMC_Documents (berth applications, manifests, photos)
 #    5. Creates the SharePoint group "RMC Wharf Office" with Edit rights and adds you
 #    No other site, list or group is touched.
@@ -186,6 +186,9 @@ Ensure-AppList "${Prefix}Invoices" "Quotations and tax invoices (RMC Wharf app)"
 
 Ensure-AppList "${Prefix}Activity" "Activity log - berth applications, invoices, pricebook imports" "Action" `
     @("ActivityBy") @() @("Details") @("ActivityAt","CallRef")
+
+Ensure-AppList "${Prefix}CargoMoves" "Cargo movements - scanned from the QR label: received, moved, loaded, released, damaged (who, when, where)" "Movement" `
+    @("Move","MovedAt","MovedBy","FromLaydown","ToLaydown","Truck","Photo","Chargeable","RateCode","BillToRef","InvoiceRef") @("Qty") @("Notes") @("CargoRef","CallRef")
 
 Ensure-AppList "${Prefix}Alerts" "In-app alerts - shown at the top of the app until cleared (who cleared it and when is kept)" "Alert" `
     @("Kind","Level","ForRoles","ForUser","Link","RaisedBy","RaisedAt","AckBy","AckAt") @() @("Body") @("CallRef","DedupKey")

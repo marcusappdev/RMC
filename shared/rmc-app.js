@@ -16,7 +16,7 @@ const ROLES = RMC_ROLES;
 const S = { role: "", roleSource: "", route: "", param: "", sub: "", missing: [], loadErr: null, filter: "", q: "" };
 let D = { at: "", offlineCopy: false };
 const KINDS = ["staff", "clients", "vessels", "berths", "laydowns", "equipment", "calls", "cargo", "dockets", "timesheets", "provisions",
-  "rates", "clientRates", "invoices", "settings", "opsLog", "events", "alerts"];
+  "rates", "clientRates", "invoices", "settings", "opsLog", "events", "alerts", "moves"];
 KINDS.forEach(k => D[k] = []);
 const is = (...r) => r.includes(S.role);
 const canOps = () => is("Admin", "Office", "LoadMaster");
@@ -52,6 +52,8 @@ async function start() {
   if (S.role === "None") return fatal(`You're signed in as <b>${esc(me())}</b>, but you're not on the ${esc(BRAND.SHORT)} staff list. Ask an administrator to add you under <b>Staff</b>.`, true);
   document.body.classList.toggle("tablet", matchMedia("(pointer:coarse)").matches);
   $("#hdr").hidden = false;
+  const after = sessionStorage.getItem("rmcAfter");
+  if (after) { sessionStorage.removeItem("rmcAfter"); if (!location.hash || location.hash === "#/") history.replaceState(null, "", after); }
   window.addEventListener("hashchange", () => route());
   route();
   flushSoon(800);
@@ -68,7 +70,7 @@ function renderSignIn() {
   $("#main").innerHTML = `<div class="card signin">${LOGOS}<h1>${esc(BRAND.COMPANY)}</h1>
     <p class="muted">Wharf operations: berths, manifests, laydown, equipment, stevedoring and invoices</p>
     <p><button class="btn primary" id="si">Sign in with Microsoft</button></p></div>`;
-  $("#si").onclick = signIn;
+  $("#si").onclick = () => { if (location.hash.length > 2) sessionStorage.setItem("rmcAfter", location.hash); signIn(); };   // back to the scanned label after sign-in
 }
 
 /* ---------------- data: SharePoint, or the copy saved on this device ---------------- */
@@ -170,7 +172,7 @@ function resolveRole() {
 /* ---------------- header, routing ---------------- */
 const NAV = [
   ["", "Today", () => true], ["calls", "Vessel calls", () => true], ["cargo", "Cargo & laydown", () => true],
-  ["tablet", "Load master", canOps], ["report", "Ops report", () => true], ["invoices", "Quotes & invoices", canMoney], ["pricebook", "Pricebook", canMoney],
+  ["tablet", "Load master", canOps], ["scan", "Scan", canOps], ["report", "Ops report", () => true], ["invoices", "Quotes & invoices", canMoney], ["pricebook", "Pricebook", canMoney],
   ["clients", "Clients", () => true], ["vessels", "Vessels", () => true], ["setup", "Berths & equipment", isAdmin],
   ["staff", "Staff", isAdmin], ["settings", "Settings", () => true]];
 const PAGES = {};      // filled by rmc-ops.js and rmc-money.js: route -> { page, allowed }

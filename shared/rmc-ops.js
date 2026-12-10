@@ -252,6 +252,7 @@ function manifestTab(c, head) {
   const rt = bb.reduce((s, x) => s + RMCBill.revenueTonnes(x), 0);
   page(`${head}<div class="card"><div class="bar"><h3>Manifest</h3><span class="grow"></span>
       ${["Discharge", "Load"].filter(d => rows.some(x => tallyDir(x) === d)).map(d => `<a class="btn" href="#/call/${esc(c.ClientRef)}/tally${d}">Stevedore tally (${d.toLowerCase()})</a>`).join("")}
+    <a class="btn" href="#/labels/${esc(c.ClientRef)}">Print QR labels</a>
     ${canOps() ? `<button class="btn" id="impMeasure">Import Cargo Measure CSV</button><button class="btn" id="pasteMan">Paste manifest from Excel</button><button class="btn primary" id="addCargo">Add cargo line</button>` : ""}</div>
     <p class="small muted">${boxes.length} container lines (${boxes.reduce((s, x) => s + (RMCBill.num(x.Qty) || 1), 0)} boxes) · ${bb.length} breakbulk / machinery lines, ${rt.toFixed(3)} revenue tonnes ·
       Cargo with a consignee is charged to that consignee; the rest to ${esc(nameOf("clients", c.OwnerRef) || "the shipowner")}.</p>
@@ -950,7 +951,7 @@ PAGES.tablet = { allowed: canOps, page: () => {
         return open ? `<button class="btn primary" data-evend="${esc(open.ClientRef)}">Finish ${esc(k.toLowerCase())} <span class="timer" data-since="${esc(open.EventAt)}"></span></button>`
           : `<button class="btn" data-evk="${esc(k)}">${esc(k === "Other" ? "Other note" : k)}${VOR[k].timed ? " start" : ""}</button>`; }).join("")}</div>
       ${evs.slice(-5).reverse().map(e => `<div class="small">${esc(fmtDate(e.EventAt).slice(0, 5))} ${esc(vorTime(e))} · ${esc(e.Title)}</div>`).join("") || `<div class="muted small">Nothing recorded yet - start with the toolbox meeting.</div>`}</div>
-    <div class="card"><div class="bar"><h3>Cargo</h3> ${readyTag(c)}<span class="grow"></span><button class="btn" id="tbWa">Cargo status for WhatsApp</button></div>${readyLine(c)}${cargo.length ? `<table><thead><tr><th>Marks</th><th>Description</th><th>Dir</th><th>Where</th><th></th></tr></thead><tbody>
+    <div class="card"><div class="bar"><h3>Cargo</h3> ${readyTag(c)}<span class="grow"></span><a class="btn" href="#/scan">Scan a label</a><button class="btn" id="tbWa">Cargo status for WhatsApp</button></div>${readyLine(c)}${cargo.length ? `<table><thead><tr><th>Marks</th><th>Description</th><th>Dir</th><th>Where</th><th></th></tr></thead><tbody>
       ${cargo.map(x => `<tr><td>${esc(x.Title)}</td><td>${esc(x.Description)}</td><td>${esc(x.Direction)}</td><td>${esc(x.CargoState || "Expected")}${x.DateIn ? " since " + esc(fmtDate(x.DateIn)) : ""}</td>
         <td class="nowrap">${cargoButtons(x)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">All cargo for this call is loaded or collected.</div>`}</div>`);
   const tick = () => $$(".timer[data-since]").forEach(el => { const m = RMCBill.minutesBetween(el.dataset.since, nowStamp()); el.textContent = `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
@@ -1024,6 +1025,7 @@ async function receiveCargo(x, c) {
     DocDescription: `${x.Title} ${x.Description || ""}`.trim() }, c?.Title || callOf(x.CallRef)?.Title, `DD photo ${v.DDNo}`);
   await save("cargo", x.ClientRef, f, `${x.Title} received (DD ${v.DDNo})`);
   if (RMCBill.num(v.ReceivedQty) !== pieces(x)) toast(`${x.Title}: ${v.ReceivedQty} received, the manifest says ${pieces(x)}`);
+  if (await ask(`${x.Title} received. Print its QR label now?`, { title: "QR label", yes: "Print label", no: "Not now" })) { location.hash = "#/label/" + x.ClientRef; return; }
   route();
 }
 

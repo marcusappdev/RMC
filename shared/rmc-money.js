@@ -20,7 +20,7 @@ const mapOf = k => Object.fromEntries(D[k].map(r => [r.ClientRef, r]));
 function chargesFor(c) {
   return RMCBill.callCharges({ ...rateCtx(), call: c, vessel: vesselOf(c), berth: byRef("berths", c.BerthRef),
     cargo: D.cargo.filter(x => x.CallRef === c.ClientRef), dockets: D.dockets.filter(x => x.CallRef === c.ClientRef),
-    timesheets: D.timesheets.filter(x => x.CallRef === c.ClientRef), provisions: D.provisions.filter(x => x.CallRef === c.ClientRef), events: D.events.filter(x => x.CallRef === c.ClientRef),
+    timesheets: D.timesheets.filter(x => x.CallRef === c.ClientRef), provisions: D.provisions.filter(x => x.CallRef === c.ClientRef), events: D.events.filter(x => x.CallRef === c.ClientRef), moves: D.moves.filter(x => x.CallRef === c.ClientRef),
     equipment: mapOf("equipment"), laydowns: mapOf("laydowns"), today: today(), now: nowStamp() });
 }
 function linesTable(lines) {
@@ -55,6 +55,7 @@ async function createInvoice(c, billTo, lines) {
     if (l.source === "timesheet") for (const ref of l.refs || []) await mark("timesheets", ref, "InvoiceRef", invRef);
     if (l.source === "provision") for (const ref of l.refs || []) await mark("provisions", ref, "InvoiceRef", invRef);
     if (l.source === "delay") for (const ref of l.refs || []) await mark("events", ref, "InvoiceRef", invRef);
+    if (l.source === "move") for (const ref of l.refs || []) await mark("moves", ref, "InvoiceRef", invRef);
   }
   if (lines.some(l => l.source === "call" || l.source === "extra") && billTo === c.OwnerRef) await mark("calls", c.ClientRef, "VesselInvoiceRef", invRef);
   const ves = vesselOf(c), d = today();

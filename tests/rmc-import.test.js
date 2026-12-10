@@ -79,3 +79,21 @@ test("RMC loading list: cargo type 20 / 40 is the container size, number in the 
   assert.equal(x[0].CargoKind, "Breakbulk"); assert.equal(x[0].RT, 20); assert.match(x[0].Notes, /top loaded/);
   assert.equal(x[3].DG, "Yes"); assert.equal(x[3].Qty, 27);
 });
+
+test("pasted manifest: partner layout with per-line totals, hazardous y/n and notes under the table", () => {
+  const T = "\t", rows = I.parseCSV([
+    "CARGO MANIFEST - PARTNERS", ["Voyage No:", "", "", "001N"].join(T),
+    ["Item", '"Cargo type\ne.g LCL"', "Qty", "Description", '"Cargo Hazardous\n(y/n)"', "UOM", "Length", "Width", "Height", "M3", "Total M3", "Weight (kg)", "T. Weight (kg)"].join(T),
+    ["1", "FCL", "1", "Hub orders - ABCU 1234567", "n", "40ft", "12.19", "2.44", "2.59", "77.04", "77.04", "6500", "6500"].join(T),
+    ["2", "Breakbulk", "25", "200L Fuel Drums", "y", "Drum", "0.59", "0.59", "0.87", "0.303", "7.57", "200", "5000"].join(T),
+    ["3", "TEU", "1", "WXYZ 7654321 - EMPTY", "n", "20ft", "6.1", "2.44", "2.59", "38.5", "38.5", "2200", "2200"].join(T),
+    ["4", "Breakbulk", "1", "Telehandler", "n", "Unit", "4.99", "2.23", "2.49", "27.7", "27.7", "4000", "4000"].join(T),
+    ["", "", "", "", "", "", "", "", "", "TOTALS", "150.8", "", "17700"].join(T),
+    "Notes", "Leg cancelled due to low water"].join("\n"));
+  const L = I.fromPastedManifest(rows);
+  assert.equal(L.length, 4);
+  assert.deepEqual(L.map(l => l.Title), ["ABCU 1234567", "200L Fuel Drums", "WXYZ 7654321", "Telehandler"]);
+  assert.equal(L[1].DG, "Yes"); assert.equal(L[1].Kg, 5000); assert.equal(L[1].M3, 7.57);
+  assert.equal(L[2].Box, "MTY"); assert.equal(L[0].Size, "40");
+  assert.equal(L[3].CargoKind, "Machinery");
+});

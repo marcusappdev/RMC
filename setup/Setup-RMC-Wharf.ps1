@@ -107,7 +107,7 @@ Pause-Step "STEP 2 of 5 - Create the set-up lists (staff, clients, vessels, bert
 # Dates are stored as plain text YYYY-MM-DD, and date + time as YYYY-MM-DD HH:MM (no time-zone shift), like the other Hubs.
 
 Ensure-AppList "${Prefix}Staff" "Who can use the RMC Wharf app and their role (Admin, Office, LoadMaster, Viewer); crew on timesheets" "Name" `
-    @("Email","HubRole","RateCode","StaffStatus") @() @() @()
+    @("Email","HubRole","RateCode","StaffStatus","Position","Crew") @() @() @()
 
 Ensure-AppList "${Prefix}Clients" "Shipowners, charterers, agents and consignees - who is invoiced" "Name" `
     @("ClientType","Contact","Email","Phone","TIN") @("PaymentDays","DiscountPct") @("Address","Notes") @()

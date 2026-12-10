@@ -115,7 +115,6 @@ const RMC_CHOICES = {
     ["Lunch break", "Lunch break.", true], ["Hold", "Operations on hold awaiting cargo.", true], ["Resume", "Operations resume.", false],
     ["Restow", "Restow of containers.", true], ["Ceased", "Operations ceased for the day, resume tomorrow.", false],
     ["Berth shift", "Vessel shifted berth.", false], ["Delay", "Crew on standby.", true], ["Other", "", false]],
-  HOURS_PER_DAY:  10,             // the wharf ops report counts days worked as hours / 10
   PROVISION_KINDS:["Fresh water", "Fresh water (3rd party)", "Bunker fuel", "General waste", "Oil waste", "Other"],
   EQUIP_TYPES:    ["Crane", "Forklift", "Telehandler", "Side loader", "Reach stacker", "Excavator", "Dump truck", "Water truck", "Duramats", "Other"],
   DEMO_BERTHS:    [["Main wharf", "Wharf", 120], ["RORO ramp", "Ramp", 80]],
@@ -154,4 +153,10 @@ const RMC_ALERTS = {
     breakdown: ["Equipment breakdown / defect", "bad", "Admin,Office,LoadMaster"],
     checklist: ["Call checklist due", "warn", "Office"] } };
 
-if (typeof module !== "undefined") module.exports = { RMC_TENANT, RMC_BRAND, RMC_ISSUER, RMC_RULES, RMC_ROLES, RMC_CHOICES, RMC_TABLET, RMC_ALERTS };
+/* Pay hours (Ops report, fortnightly timesheets, payroll export). Only hours: pay rates, tax and bank
+   details stay in the payroll workbook. DOUBLE_WEEKDAYS: 0 = Sunday ... 6 = Saturday, e.g. [0] for
+   double time on Sundays; PUBLIC_HOLIDAYS: ["2026-12-25", ...]. Periods of PERIOD_DAYS from PERIOD_ANCHOR. */
+const RMC_PAY = { ORD_HOURS_PER_DAY: 8, LUNCH_FROM: "12:00", LUNCH_TO: "13:00", DOUBLE_WEEKDAYS: [], PUBLIC_HOLIDAYS: [],
+  PERIOD_DAYS: 14, PERIOD_ANCHOR: "2026-11-26" };
+
+if (typeof module !== "undefined") module.exports = { RMC_TENANT, RMC_BRAND, RMC_ISSUER, RMC_RULES, RMC_ROLES, RMC_CHOICES, RMC_TABLET, RMC_ALERTS, RMC_PAY };

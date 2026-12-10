@@ -1054,12 +1054,14 @@ const OPS_FIELDS = [["LogDate", "Date", "date", null, { required: true }], ["Tit
   ["OperationType", "Operation type", "sel", CHOICES.OPS_TYPES], ["OpsStatus", "Status", "sel", CHOICES.OPS_STATUSES],
   ["CompletionPct", "Completion so far (%) - your estimate of all wharf work done to date", "num"], ["Details", "Cargo details / descriptions", "note"]];
 PAGES.report = { allowed: () => true, page: () => {
-  const to = S.repTo || today(), from = S.repFrom || addDays(to, -13);
+  const pp = RMCPay.periodOf(today()), to = S.repTo || pp.to, from = S.repFrom || pp.from;
   const inP = d => { const x = String(d || "").slice(0, 10); return x >= from && x <= to; };
   const ts = D.timesheets.filter(t => inP(t.StartAt || t.WorkDate) && t.EndAt).sort((a, b) => String(a.StartAt).localeCompare(String(b.StartAt)));
   const logs = D.opsLog.filter(l => inP(l.LogDate)).sort((a, b) => String(a.LogDate).localeCompare(String(b.LogDate)));
-  const hrs = t => RMCBill.minutesBetween(t.StartAt, t.EndAt) / 60;
+  const hrs = t => RMCPay.paidMinutes(t.StartAt, t.EndAt) / 60;          // paid time: clock time less the unpaid lunch (RMC_PAY)
   const people = [...new Set(ts.map(t => t.StaffName))].sort();
+  const staffOf = n => D.staff.find(s => s.Title === n) || {};
+  const payOf = n => RMCPay.personDays(ts.filter(t => t.StaffName === n).map(t => ({ ...t, task: payTask(t) })), from, to);
   const days = [...new Set([...ts.map(t => String(t.StartAt).slice(0, 10)), ...logs.map(l => l.LogDate)])].sort();
   const task = t => t.CallRef ? `${vesselOf(callOf(t.CallRef))?.Title || ""} ${callOf(t.CallRef)?.Title || ""}` : (t.Notes || "Yard");
   const dks = D.dockets.filter(k => inP(k.StartAt) && k.EndAt).sort((a, b) => String(a.StartAt).localeCompare(String(b.StartAt)));
@@ -1073,14 +1075,18 @@ PAGES.report = { allowed: () => true, page: () => {
       <div>Period ${esc(fmtDate(from))} - ${esc(fmtDate(to))} · printed ${esc(fmtDT(nowStamp()))} by ${esc(me())}</div></div></div>
     <div class="card noprint"><div class="bar"><h3>Wharf operations report &amp; POB tracker</h3><span class="grow"></span>
       <label style="margin:0">From <input type="date" id="rf" value="${from}"></label><label style="margin:0">To <input type="date" id="rt" value="${to}"></label>
+      <button class="btn" data-pp="-1" title="Previous pay period">&laquo; Pay period</button><button class="btn" data-pp="0">This pay period</button><button class="btn" data-pp="1">Pay period &raquo;</button>
+      <a class="btn" href="#/paysheet/${from}_${to}">Timesheets to sign</a>${canMoney() ? `<button class="btn" id="payCsv">Payroll export (CSV)</button>` : ""}
       ${canOps() ? `<button class="btn" id="addLog">Add to the ops log</button><button class="btn" id="addYard">Add yard time (no vessel)</button><button class="btn" id="addEquip">Add equipment use (no vessel)</button>` : ""}<button class="btn primary" onclick="print()">Print</button></div></div>
     <div class="card"><h3>Payroll timesheet summary · ${esc(fmtDate(from))} - ${esc(fmtDate(to))}</h3>
-      ${people.length ? `<table><thead><tr><th>Staff name</th><th class="num">Total hours worked</th><th>Pay period coverage</th><th class="num">No of days worked</th><th class="num">Charged to clients (h)</th><th>Verified status</th></tr></thead><tbody>
-        ${people.map(n => { const mine = ts.filter(t => t.StaffName === n), h = mine.reduce((s, t) => s + hrs(t), 0), b = mine.filter(t => t.Billable !== "No").reduce((s, t) => s + hrs(t), 0);
+      ${people.length ? `<table><thead><tr><th>Staff name</th><th>Position</th><th class="num">Paid hours</th><th class="num">Ordinary</th><th class="num">Overtime</th><th class="num">Double time</th><th class="num">Days worked</th><th class="num">Charged to clients (h)</th><th>Verified status</th><th class="noprint"></th></tr></thead><tbody>
+        ${people.map(n => { const mine = ts.filter(t => t.StaffName === n), p = payOf(n), b = mine.filter(t => t.Billable !== "No").reduce((s, t) => s + hrs(t), 0);
           const ver = mine.filter(t => RMCBill.yes(t.Verified)).length, st = ver === mine.length ? "Verified" : ver ? "Part verified" : "Pending";
-          return `<tr><td>${esc(n)}</td><td class="num">${h.toFixed(2)}</td><td class="nowrap">${esc(fmtDT(from))} - ${esc(fmtDT(to))}</td><td class="num">${(h / CHOICES.HOURS_PER_DAY).toFixed(1)}</td><td class="num">${b.toFixed(2)}</td>
-            <td>${tag(st, { Verified: "ok", "Part verified": "warn", Pending: "" }[st])}${st !== "Verified" && canMoney() ? ` <button class="btn sm noprint" data-verify="${esc(n)}">Verify</button>` : ""}</td></tr>`; }).join("")}
-        <tr class="sub"><td>Grand total logged</td><td class="num">${ts.reduce((s, t) => s + hrs(t), 0).toFixed(2)}</td><td></td><td></td><td></td><td></td></tr></tbody></table>` : `<div class="empty">No time recorded in this period.</div>`}</div>
+          return `<tr><td>${esc(n)}</td><td>${esc(staffOf(n).Position || "")}</td><td class="num">${p.total.toFixed(2)}</td><td class="num">${p.ord.toFixed(2)}</td><td class="num">${p.ot ? p.ot.toFixed(2) : ""}</td><td class="num">${p.dbl ? p.dbl.toFixed(2) : ""}</td><td class="num">${p.worked}</td><td class="num">${b.toFixed(2)}</td>
+            <td>${tag(st, { Verified: "ok", "Part verified": "warn", Pending: "" }[st])}${st !== "Verified" && canMoney() ? ` <button class="btn sm noprint" data-verify="${esc(n)}">Verify</button>` : ""}</td>
+            <td class="noprint"><a class="btn sm" href="#/paysheet/${from}_${to}/${encodeURIComponent(n)}">Timesheet</a></td></tr>`; }).join("")}
+        <tr class="sub"><td colspan="2">Grand total</td>${["total", "ord", "ot", "dbl"].map(k => `<td class="num">${people.reduce((s, n) => s + payOf(n)[k], 0).toFixed(2)}</td>`).join("")}<td></td><td></td><td></td><td class="noprint"></td></tr></tbody></table>
+        <p class="small muted">Paid hours leave out the unpaid lunch (${esc(RMC_PAY.LUNCH_FROM)}-${esc(RMC_PAY.LUNCH_TO)}) when a shift covers it. Ordinary time is up to ${RMC_PAY.ORD_HOURS_PER_DAY} h a day, the rest overtime${RMC_PAY.DOUBLE_WEEKDAYS.length || RMC_PAY.PUBLIC_HOLIDAYS.length ? "; double time on the days set in RMC_PAY" : ""}. Pay rates, tax and bank details stay in the payroll workbook.</p>` : `<div class="empty">No time recorded in this period.</div>`}</div>
     <div class="card"><h3>Operational summary</h3>${days.length ? `<table><thead><tr><th>Date</th><th class="num">Personnel on board</th><th class="num">Tasks logged</th><th class="num">Max completion rate</th><th>Vessel / status highlight</th></tr></thead><tbody>
       ${days.map(d => `<tr><td>${esc(fmtDate(d))}</td><td class="num">${new Set(ts.filter(t => String(t.StartAt).startsWith(d)).map(t => t.StaffName)).size}</td>
         <td class="num">${logs.filter(l => l.LogDate === d).length}</td>
@@ -1107,6 +1113,8 @@ PAGES.report = { allowed: () => true, page: () => {
   });
   $$("[data-dku]").forEach(tr => tr.onclick = () => { const k = byRef("dockets", tr.dataset.dku); editDocket(k, callOf(k.CallRef)); });
   const ae = $("#addEquip"); if (ae) ae.onclick = () => editDocket(null, null);
+  $$("[data-pp]").forEach(b => b.onclick = () => { const n = +b.dataset.pp, p = n ? RMCPay.periodOf(addDays(n < 0 ? from : to, n)) : RMCPay.periodOf(today()); S.repFrom = p.from; S.repTo = p.to; route(); });
+  const pc = $("#payCsv"); if (pc) pc.onclick = () => payrollCsv(from, to);
   $("#rf").onchange = e => { S.repFrom = e.target.value; route(); };
   $("#rt").onchange = e => { S.repTo = e.target.value; route(); };
   const editLog = async l => {
@@ -1128,4 +1136,39 @@ PAGES.report = { allowed: () => true, page: () => {
     else await save("opsLog", null, { LogDate: d, Title: "Daily completion", OperationType: "Other", OpsStatus: "Ongoing", CompletionPct: pct }, `Completion ${fmtDate(d)}`);
     route();
   });
+} };
+
+/* ---------------- Pay: fortnightly timesheets and the payroll export (hours only) ---------------- */
+const payTask = t => [t.Notes, t.CallRef ? vesselOf(callOf(t.CallRef))?.Title || callOf(t.CallRef)?.Title : ""].map(x => String(x || "").trim()).filter(Boolean).join(" - ") || "Wharf R&D";
+const dmy = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "";
+function payPeople(from, to) {
+  const ts = D.timesheets.filter(t => t.EndAt && t.StaffName && t.StaffName !== "Stevedore gang" && String(t.StartAt).slice(0, 10) >= from && String(t.StartAt).slice(0, 10) <= to);
+  return [...new Set(ts.map(t => t.StaffName))].sort().map(n => { const s = D.staff.find(x => x.Title === n) || {};
+    return { name: n, position: s.Position || "", crew: s.Crew || "", rows: ts.filter(t => t.StaffName === n).map(t => ({ ...t, task: payTask(t) })) }; });
+}
+function payrollCsv(from, to) {
+  const rows = RMCPay.payrollRows(payPeople(from, to), from, to);
+  const head = ["No", "Employee Name", "Position", "From", "To", "Ordinary hours", "Overtime hours", "Double time hours", "Total paid hours", "Days worked", "Crew"];
+  const q = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+  const out = [head, ...rows.map(r => [r.no, r.name, r.position, dmy(r.from), dmy(r.to), r.ord, r.ot, r.dbl, r.total, r.worked, r.crew])];
+  const blob = new Blob(["﻿" + out.map(r => r.map(q).join(",")).join("\r\n")], { type: "text/csv" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `RMCPKW-payroll-hours-${from}-to-${to}.csv`; a.click();
+  toast(`${rows.length} people - paste Ordinary hours into "No. of Days" and Overtime hours into the OT formula`);
+}
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+PAGES.paysheet = { allowed: canOps, page: () => {
+  const [from, to] = String(S.param || "").split("_"); if (!from || !to) { location.hash = "#/report"; return; }
+  const hhmm = s => String(s || "").slice(11, 16), h = v => v ? (+v).toFixed(1).replace(/\.0$/, "") : "";
+  const people = payPeople(from, to).filter(p => !S.sub || p.name === S.sub);
+  const sheet = p => { const r = RMCPay.personDays(p.rows, from, to);
+    return `<div class="inv paysheet"><div class="pshead"><img src="assets/rmcpkw-logo.png" alt=""><h2>RMCPK WHARF SUPPORT PERS TIMESHEET</h2></div>
+      <div class="psmeta"><div>EMPLOYEE NAME: <b>${esc(p.name.toUpperCase())}</b></div><div>DESIGNATION: <b>${esc((p.position || "").toUpperCase())}</b></div><div>PPE: <b>${esc(dmy(to))}</b></div></div>
+      <table class="pst"><thead><tr><th>Day</th><th>Date</th><th>Description of jobs carried out daily</th><th>Time in</th><th>Time out</th><th class="num">Total hrs</th><th class="num">Ord.</th><th class="num">O/time</th><th class="num">Double time</th><th>Signature</th><th>Remarks</th></tr></thead><tbody>
+      ${r.days.map(d => `<tr><td>${DAYS[d.weekday]}</td><td>${d.total ? esc(dmy(d.date)) : ""}</td><td>${esc(d.jobs.join(", "))}</td><td>${esc(hhmm(d.in))}</td><td>${esc(hhmm(d.out))}</td>
+        <td class="num">${h(d.total)}</td><td class="num">${h(d.ord)}</td><td class="num">${h(d.ot)}</td><td class="num">${h(d.dbl)}</td><td></td><td></td></tr>`).join("")}
+      <tr class="sub"><td colspan="5"></td><td class="num">${h(r.total)}</td><td class="num">${h(r.ord)}</td><td class="num">${h(r.ot)}</td><td class="num">${h(r.dbl)}</td><td></td><td></td></tr></tbody></table>
+      <div class="pssign"><div>RMC REP NAME: ______________________</div><div>SIGNATURE: ______________________</div><div>DATE: ______________</div></div></div>`; };
+  $("#main").innerHTML = `<div class="bar noprint"><a class="btn" href="#/report">Back</a><button class="btn primary" onclick="print()">Print / save as PDF</button>
+      <span class="small muted">${people.length} timesheet${people.length === 1 ? "" : "s"} for ${esc(fmtDate(from))} - ${esc(fmtDate(to))}, one page each.</span></div>
+    ${people.length ? people.map(sheet).join("") : `<div class="card empty">No time recorded for ${S.sub ? esc(S.sub) + " in " : ""}this period.</div>`}`;
 } };

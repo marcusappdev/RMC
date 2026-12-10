@@ -318,8 +318,9 @@ const SCHEMA = {
     cols: [["Title", "Equipment"], ["AssetId", "ID"], ["EquipType", "Type"], ["Owner", "Owner"], ["Supplier", "Subcontractor"], ["RateCode", "Code"], ["Active", "In use"]] },
   staff: { label: "Staff member", list: "staff", fields: [
     ["Title", "Name", "text", null, { required: true }], ["Email", "Microsoft sign-in (blank = timesheets only, no app access)"], ["HubRole", "Role in the app", "sel", [["", "No app access"], ...ROLES.map(r => [r, r])]],
-    ["RateCode", "Usual trade (labour code)", "code", r => /^LAB-/.test(r.Title)], ["StaffStatus", "Status", "sel", ["Active", "Left"]]],
-    cols: [["Title", "Name"], ["Email", "Sign-in"], ["HubRole", "Role"], ["RateCode", "Trade"], ["StaffStatus", "Status"]] }
+    ["RateCode", "Usual trade (labour code)", "code", r => /^LAB-/.test(r.Title)], ["Position", "Position (designation on the timesheet)"], ["Crew", "Crew (as in the payroll workbook, e.g. Wharf Crew, Casual Wharf)"],
+    ["StaffStatus", "Status", "sel", ["Active", "Left"]]],
+    cols: [["Title", "Name"], ["Position", "Position"], ["Crew", "Crew"], ["Email", "Sign-in"], ["HubRole", "Role"], ["RateCode", "Trade"], ["StaffStatus", "Status"]] }
 };
 function cell(row, [k, , t]) {
   const v = row[k];

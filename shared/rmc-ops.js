@@ -43,7 +43,7 @@ PAGES[""] = { allowed: () => true, page: () => {
       <div class="kpi"><b>${late.filter(x => x.s.chargeable > 0).length}</b><span>Past free storage</span></div>
       <div class="kpi"><b>${running.length}</b><span>Machinery / crew running</span></div>
       ${canMoney() ? `<div class="kpi"><b>${toBill.length}</b><span>Calls to invoice</span></div>` : ""}</div>
-    <div class="card"><div class="bar"><h3>Vessels alongside and expected</h3><span class="grow"></span>${canOps() ? `<a class="btn primary" href="#/call/new">New berth application</a>` : ""}</div>
+    <div class="card"><div class="bar"><h3>Vessels alongside and expected</h3><span class="grow"></span><button class="btn" id="briefAm">Morning brief</button><button class="btn" id="briefPm">Wharf ops today</button>${canOps() ? `<a class="btn primary" href="#/call/new">New berth application</a>` : ""}</div>
       ${callTable([...along, ...expected])}</div>
     <div class="card"><h3>Cargo at or past its ${RULES.FREE_STORAGE_DAYS} free days</h3>
       ${late.length ? `<table><thead><tr><th>Cargo</th><th>Vessel call</th><th>Charged to</th><th>On wharf since</th><th class="num">Days</th><th>Free until</th></tr></thead><tbody>
@@ -51,6 +51,7 @@ PAGES[""] = { allowed: () => true, page: () => {
           <td>${esc(nameOf("clients", billToOf(c)))}</td><td>${esc(fmtDate(c.DateIn))}</td><td class="num">${s.days}</td>
           <td>${tag(fmtDate(s.freeUntil), s.chargeable ? "bad" : "warn")}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Nothing is near the end of its free storage.</div>`}</div>`);
   wireHref();
+  $("#briefAm").onclick = () => briefDialog("morning"); $("#briefPm").onclick = () => briefDialog("evening");
 } };
 function callTable(calls) {
   if (!calls.length) return `<div class="empty">No vessel calls.</div>`;
@@ -79,7 +80,7 @@ const CALL_FIELDS = [
   ["AgentRef", "Agency / applicant company", "ref:clients"], ["Applicant", "Authorised person"], ["ApplicantPhone", "Phone (day)"], ["ApplicantPhoneAH", "Phone (after hours)"],
   ["Purpose", "What for", "sel", CHOICES.CALL_PURPOSES], ["CallStatus", "Status", "sel", CHOICES.CALL_STATUSES],
   ["ETA", "Arrival (expected)", "dt"], ["ETD", "Departure (expected)", "dt"], ["ATA", "Arrived alongside (actual)", "dt"], ["ATD", "Departed (actual)", "dt"],
-  ["LoadFrom", "Loading starts (planned)", "dt"], ["CargoCutoff", "All load cargo at the wharf by (cut-off)", "dt"],
+  ["LoadFrom", "Loading starts (planned)", "dt"], ["CargoCutoff", "All load cargo at the wharf by (cut-off)", "dt"], ["BriefNote", "Note for the daily brief (e.g. await NMSA dispensation)"],
   ["BerthRef", "Berth allocated", "ref:berths", r => r.Active !== "No"], ["LaydownRef", "Laydown area allocated", "ref:laydowns", r => r.Active !== "No"],
   ["LOA", "LOA for berthage (m)", "num"], ["Voyage", "Voyage no"], ["LastPort", "Last port"], ["NextPort", "Next port"],
   ["DischargeTEU", "Discharge TEU", "num"], ["LoadTEU", "Load TEU", "num"], ["DischargeBB", "Discharge B/B tons", "num"], ["LoadBB", "Load B/B tons", "num"],
@@ -666,14 +667,14 @@ async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; }
   catch { const a = $("#waText"); if (!a) return false; a.select(); try { return document.execCommand("copy"); } catch { return false; } }
 }
-function statusDialog(c) {
-  const p = formDialog(`Cargo status · ${vesselOf(c)?.Title || ""} ${c.Title}`, [], {}, { ok: "Copy", cols: 1,
-    intro: `<p class="small muted">Live from the manifest, grouped by consignee. Copy it and paste it into the WhatsApp group, or share it straight to WhatsApp.</p>
-      <label class="chk"><input type="checkbox" id="waBB" checked> Include break bulk lines</label>
-      <textarea id="waText" rows="16" style="width:100%;font-family:inherit"></textarea>
-      <p><button type="button" class="btn" id="waShare">Share to WhatsApp</button></p>` });
-  const fill = () => { $("#waText").value = statusTextOf(c, { breakbulk: $("#waBB").checked }); };
-  fill(); $("#waBB").onchange = fill;
+/* A text to copy or share to WhatsApp. make(box) builds it; extra = more inputs above the text */
+function shareDialog(title, make, o = {}) {
+  const p = formDialog(title, [], {}, { ok: "Copy", cols: 1,
+    intro: `${o.intro ? `<p class="small muted">${o.intro}</p>` : ""}${o.extra || ""}
+      <textarea id="waText" rows="${o.rows || 16}" style="width:100%;font-family:inherit"></textarea>
+      <p><button type="button" class="btn" id="waShare">Share to WhatsApp</button> <span class="small muted">You can change the text before copying.</span></p>` });
+  const fill = () => { $("#waText").value = make($("#dlgB")); };
+  fill(); $$("#dlgB [data-refill]").forEach(el => el.onchange = fill);
   $("#waShare").onclick = async () => {
     const t = $("#waText").value;
     if (navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e?.name === "AbortError") return; } }
@@ -681,6 +682,61 @@ function statusDialog(c) {
   };
   p.then(async v => { if (v) toast((await copyText($("#waText").value)) ? "Copied - paste it into the WhatsApp group" : "Select the text and copy it"); });
 }
+function statusDialog(c) {
+  shareDialog(`Cargo status · ${vesselOf(c)?.Title || ""} ${c.Title}`, box => statusTextOf(c, { breakbulk: box.querySelector("#waBB").checked }), {
+    intro: "Live from the manifest, grouped by consignee. Copy it and paste it into the WhatsApp group, or share it straight to WhatsApp.",
+    extra: `<label class="chk"><input type="checkbox" id="waBB" data-refill checked> Include break bulk lines</label>` });
+}
+/* ---------------- Daily wharf brief (morning) and wharf ops today (evening) ---------------- */
+const LAYUP = c => /lay-?up/i.test(c.Purpose || "");
+function briefCall(c) {
+  const rows = callCargo(c);
+  return { name: vesselOf(c)?.Title || c.Title, purpose: c.Purpose, status: c.CallStatus, eta: c.ETA, etd: c.ETD, ata: c.ATA, atd: c.ATD, note: c.BriefNote || "",
+    owner: nameOf("clients", c.OwnerRef), layup: LAYUP(c), ready: RMCStatus.readiness(rows),
+    dischargeLeft: rows.filter(x => x.Direction === "Discharge" && !x.DateIn && !["Collected", "Discharged"].includes(x.CargoState)).length };
+}
+function briefInput(date) {
+  const calls = D.calls.filter(c => c.CallStatus !== "Cancelled" && (OPEN_CALL(c) || (c.ATD && String(c.ATD).slice(0, 10) >= addDays(date, -1))));
+  const groups = new Map();
+  for (const x of D.cargo.filter(x => x.Direction === "Discharge" && onWharf(x))) {
+    const v = vesselOf(callOf(x.CallRef))?.Title || "Other";
+    const g = groups.get(v) || { vessel: v, units: 0, past: 0 };
+    g.units += RMCBill.num(x.Qty) || 1; if (freeInfo(x).chargeable) g.past += RMCBill.num(x.Qty) || 1; groups.set(v, g);
+  }
+  const ops = D.opsLog.filter(l => l.LogDate === date && l.OpsStatus !== "Completed").map(l => `${l.Title}${l.OperationType ? ", " + l.OperationType.toLowerCase() : ""}`);
+  return { date, calls: calls.map(briefCall), backloads: [...groups.values()], ops };
+}
+function eveningInput(date) {
+  const on = s => String(s || "").slice(0, 10) === date;
+  const calls = D.calls.filter(c => c.CallStatus !== "Cancelled").map(c => {
+    const rows = callCargo(c);
+    return { name: vesselOf(c)?.Title || c.Title, ata: c.ATA, atd: c.ATD,
+      events: D.events.filter(e => e.CallRef === c.ClientRef && on(e.EventAt) && !["Toolbox", "Lunch break"].includes(e.Kind)).sort((a, b) => String(a.EventAt).localeCompare(String(b.EventAt))).map(e => ({ at: e.EventAt, text: e.Title || e.Kind })),
+      discharged: rows.filter(x => x.Direction === "Discharge" && on(x.DateIn)).length,
+      received: rows.filter(x => RMCStatus.isLoadSide(x) && on(x.ReceivedAt || x.DateIn)).length,
+      loaded: rows.filter(x => x.CargoState === "Loaded" && on(x.DateOut)).length,
+      collected: rows.filter(x => x.CargoState === "Collected" && on(x.DateOut)).length,
+      provisions: D.provisions.filter(p => p.CallRef === c.ClientRef && on(p.DeliveredAt)).map(p => `${p.Kind} ${RMCBill.num(p.Qty).toLocaleString("en-AU")}${/waste/i.test(p.Kind) ? " m3" : " L"}`) };
+  });
+  const nxt = addDays(date, 1), tomorrow = [];
+  for (const c of D.calls.filter(OPEN_CALL)) {
+    const v = vesselOf(c)?.Title || c.Title;
+    if (!c.ATA && String(c.ETA || "").slice(0, 10) === nxt) tomorrow.push(`${v} arriving ${String(c.ETA).slice(11, 16).replace(":", "")}h${c.Purpose ? ", " + c.Purpose.toLowerCase() : ""}`);
+    if (String(c.LoadFrom || "").slice(0, 10) === nxt) tomorrow.push(`${v} loading from ${String(c.LoadFrom).slice(11, 16).replace(":", "")}h`);
+  }
+  return { date, calls, tomorrow };
+}
+function briefDialog(kind) {
+  const evening = kind === "evening";
+  shareDialog(evening ? "Wharf ops today" : "Morning wharf brief", box => {
+    const d = box.querySelector("#brDate").value || today();
+    return evening ? RMCBrief.eveningSummary(eveningInput(d)) : RMCBrief.morningBrief(briefInput(d));
+  }, { rows: 20,
+    intro: evening ? "What the tablet, operational report and receivals recorded today, per vessel, and what's planned for tomorrow."
+      : "From the vessel calls, manifests and ops log. Add a vessel's note (e.g. \"await NMSA dispensation\") as <i>Note for the daily brief</i> on its call. Laid-up vessels are calls with the purpose Lay-up / alongside.",
+    extra: `<label>Date<input type="date" id="brDate" data-refill value="${today()}"></label>` });
+}
+
 /* Load cargo still on the wharf whose vessel has sailed (or whose call is closed) */
 const sailed = o => !o || !!o.ATD || !OPEN_CALL(o);
 const leftBehind = c => D.cargo.filter(x => x.CallRef !== c.ClientRef && RMCStatus.isLoadSide(x) && RMCStatus.atWharf(x) && sailed(callOf(x.CallRef)));

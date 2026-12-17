@@ -97,3 +97,19 @@ test("pasted manifest: partner layout with per-line totals, hazardous y/n and no
   assert.equal(L[2].Box, "MTY"); assert.equal(L[0].Size, "40");
   assert.equal(L[3].CargoKind, "Machinery");
 });
+
+test("a backload list with untidy container numbers, MT / LCL and loose units", () => {
+  const rows = I.parseCSV('"Line No","Consignee","Container Number (as supplied)","Container Size (ft)","Cargo Description","Quantity","Unit","Location","Remarks","Verification Note"\n' +
+    '1,"Alpha Ltd","CSQU- 305 4383",20,"MT",1,"Container","Kikori","Discharge at wharf",""\n' +
+    '2,"Alpha Ltd","CSQU-305438 4",20,"LCL",1,"Container","Kikori","",""\n' +
+    '3,"Beta Ltd","ABCU- 123 45678",10,"MT",1,"Container","Baimuru","","Verify number"\n' +
+    '4,"Gamma Ltd","",,"MT",4,"Pallet","Kikori","",""');
+  const L = I.fromPastedManifest(rows);
+  assert.deepEqual(L.map(l => l.Title), ["CSQU 3054383", "CSQU 3054384", "ABCU 12345678", "Pallet (MT)"]);
+  assert.deepEqual(L.map(l => l.CargoKind), ["Container", "Container", "Container", "Breakbulk"]);
+  assert.deepEqual(L.map(l => l.Box), ["MTY", "FCL", "MTY", ""]);
+  assert.equal(L[2].Size, "10"); assert.equal(L[3].Qty, 4); assert.equal(L[3].M3, 0);
+  assert.doesNotMatch(L[0].Notes, /Check container/); assert.match(L[0].Notes, /From: Kikori/);
+  assert.match(L[1].Notes, /check digit/); assert.match(L[2].Notes, /8 digits/); assert.match(L[2].Notes, /Verify number/);
+  assert.equal(L[3].ConsigneeName, "Gamma Ltd");
+});

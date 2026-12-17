@@ -159,9 +159,10 @@ async function saveItem(list, id, fields) {
     await kvSet("demo:" + list, rows); return { ...row };
   }
   const base = `/sites/${siteId}/lists/${list}/items`;
-  const cm = await colsOf(list);
+  let cm = await colsOf(list), fresh = false;
+  const twinTried = new Set();
   let f = rename(fields, cm?.toSP);
-  for (let attempt = 0; attempt < 10; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     try {
       const res = id ? await graph(`${base}/${id}/fields`, { method: "PATCH", body: JSON.stringify(f) })
                      : await graph(base, { method: "POST", body: JSON.stringify({ fields: f }) });
@@ -169,6 +170,18 @@ async function saveItem(list, id, fields) {
     } catch (e) {
       const m = /Field '([^']+)' is not recognized/i.exec(e.message);
       if (m && m[1] in f) {
+        // An encoded name (_x004d_3) may need its other spelling (OData__x004d_3): try that once.
+        const twin = RMCImport.odataTwin(m[1]);
+        if (twin && !(twin in f) && !twinTried.has(m[1])) {
+          twinTried.add(m[1]); twinTried.add(twin); f[twin] = f[m[1]]; delete f[m[1]];
+          if (cm) for (const k in cm.toSP) if (cm.toSP[k] === m[1]) cm.toSP[k] = twin;
+          continue;
+        }
+        // The column list may be out of date (set-up script run since the app read it): read it again once.
+        if (!fresh) {
+          fresh = true; delete COLS[list]; cm = await colsOf(list);
+          if (cm?.toSP[m[1]]) { f = rename(f, { [m[1]]: cm.toSP[m[1]] }); continue; }
+        }
         console.warn("Column not on list, skipped:", list, m[1]);
         const nm = cm?.fromSP[m[1]] || m[1];
         if (f[m[1]] !== "" && f[m[1]] != null) { SKIPPED.add(`${list}.${nm}`); SYNC.onChange(); toast(`Not saved: ${nm} - SharePoint has no such column (run the set-up script)`); }

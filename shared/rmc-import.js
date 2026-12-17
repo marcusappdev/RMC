@@ -155,13 +155,22 @@
      blank. A label that is another column's real name is skipped too, so nothing is overwritten. */
   const SP_OWN = new Set(["Title", "LinkTitle", "LinkTitleNoMenu", "ID", "Created", "Modified", "Author", "Editor",
     "ContentType", "Attachments", "Edit", "DocIcon", "ItemChildCount", "FolderChildCount", "AppAuthor", "AppEditor", "ComplianceAssetId"]);
+  /* _x004d_3 <-> OData__x004d_3: the two spellings SharePoint uses for an encoded column name. */
+  function odataTwin(name) {
+    if (/^OData__x[0-9a-f]{4}_/i.test(name)) return name.slice(6);
+    if (/^_x[0-9a-f]{4}_/i.test(name)) return "OData_" + name;
+    return null;
+  }
   function columnMap(columns) {
     const toSP = {}, fromSP = {}, names = new Set((columns || []).map(c => c && c.name));
     for (const c of columns || []) {
       if (!c || !c.name || !c.displayName || c.name === c.displayName) continue;
-      if (SP_OWN.has(c.name) || c.name.startsWith("_") || c.readOnly) continue;
+      // A leading "_" marks SharePoint's own hidden columns, except an encoded name (_x004d_3 is M3).
+      if (SP_OWN.has(c.name) || (c.name.startsWith("_") && !/^_x[0-9a-f]{4}_/i.test(c.name)) || c.readOnly) continue;
       if (!/^[A-Za-z][A-Za-z0-9]*$/.test(c.displayName) || names.has(c.displayName)) continue;
       toSP[c.displayName] = c.name; fromSP[c.name] = c.displayName;
+      // Items can come back keyed with the OData form of an encoded name, or the other way round.
+      const other = odataTwin(c.name); if (other) fromSP[other] = c.displayName;
     }
     return { toSP, fromSP };
   }
@@ -182,6 +191,6 @@
     return isNaN(a) || isNaN(b) ? 0 : Math.round((b - a) / 86400000);
   }
 
-  const api = { parseCSV, objects, fromCargoMeasure, fromPastedManifest, ratesFromCSV, columnMap, shiftDates, daysBetween };
+  const api = { parseCSV, objects, fromCargoMeasure, fromPastedManifest, ratesFromCSV, columnMap, odataTwin, shiftDates, daysBetween };
   if (typeof module !== "undefined") module.exports = api; else root.RMCImport = api;
 })(typeof window !== "undefined" ? window : globalThis);

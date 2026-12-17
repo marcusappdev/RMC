@@ -79,14 +79,26 @@
        - a shipping line's export manifest: Shipper, Consignee, Container / Seal, Cargo description,
          Gross weight (tonnes), Cubic meter, with "8 X 20FT CONTAINERS" / "BREAK BULK" heading rows
      The cargo owner (charged separately) is the consignee, or else the shipper; a blank owner
-     carries down from the row above, as these manifests only name it on the first row of a block. */
+     carries down from the row above, as these manifests only name it on the first row of a block.
+       - a coastal backload list (e.g. converted from a PDF): Consignee, Container Number (as supplied)
+         with stray spaces/hyphens ("XHCU- 29 52050"), Container Size (ft), Cargo Description MT / LCL,
+         Quantity, Unit (Container, Pallet, Cylinder), Location, Remarks, Verification Note
+     Container numbers are checked against the ISO 6346 check digit; a wrong or odd number is kept
+     as supplied and flagged in Notes for the office to confirm. */
   const BOX_NO = /\b([A-Z]{4})\s?-?(\d{6,7})\b/;
+  const ISO_VAL = (() => { const m = {}; let v = 10; for (const ch of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") { if (v % 11 === 0) v++; m[ch] = v++; } return m; })();
+  function boxCheckOk(no) {            // "ABCU1234567" -> true when the 11th character is the right check digit
+    if (!/^[A-Z]{4}\d{7}$/.test(no)) return false;
+    let s = 0; for (let i = 0; i < 10; i++) s += (i < 4 ? ISO_VAL[no[i]] : +no[i]) * 2 ** i;
+    return (s % 11) % 10 === +no[10];
+  }
   const HEAD_WORDS = /^(item|qty|quantity|description|cargo_description|container|weight|gross_weight|consignee|shipper|marks|m3|cubic)/;
   function fromPastedManifest(rows) {
     const hi = Math.max(0, rows.findIndex(r => r.filter(c => HEAD_WORDS.test(String(c).trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"))).length >= 3));
     const recs = objects(rows.slice(hi));
     const heads = recs.length ? Object.keys(recs[0]) : [];
-    const pick = (r, ...keys) => { for (const k of keys) for (const h in r) if (h === k || h.startsWith(k)) { if (r[h] !== "") return r[h]; } return ""; };
+    // a short key ("l", "w", "sn") must match the heading exactly, so "l" isn't "line_no" or "location"
+    const pick = (r, ...keys) => { for (const k of keys) for (const h in r) if (h === k || (k.length > 2 && h.startsWith(k))) { if (r[h] !== "") return r[h]; } return ""; };
     const m = v => { const x = n(v); return x > 50 ? x / 1000 : x; };           // 1150 mm -> 1.15 m
     // Weight: a heading that says kg is kilograms; "tonne"/"tons" is tonnes; a bare "weight" / "gross weight"
     // is tonnes when no value is over 100 (a shipping line's manifest), else kilograms.
@@ -108,10 +120,17 @@
       if (isHeading) { if (sec) { size = sec[2]; mode = "box"; } else if (/BREAK/.test(all)) mode = "bb"; continue; }
       const type = pick(r, "cargo_type", "type", "status").toUpperCase();
       const desc = pick(r, "cargo_description", "description", "desc", "item_description");
-      const boxCol = pick(r, "container_number", "container_no", "container_seal", "container");
-      const found = BOX_NO.exec((boxCol + " " + desc + " " + pick(r, "marks")).toUpperCase());
-      const typeSize = /^(10|20|40|45)\b/.exec(type)?.[1] || /(10|20|40)\s*FT/.exec(pick(r, "size", "uom").toUpperCase())?.[1] || "";
-      const isBox = !!found || !!typeSize || /\b(FCL|MTY|EMPTY)\b/.test(type) || (mode === "box" && !!boxCol);
+      const boxCol = pick(r, "container_number", "container_no", "container_seal", "container") || "";
+      const unit = pick(r, "unit", "uom").toUpperCase();
+      // "XHCU- 29 52050" -> XHCU 2952050: squeeze out spaces and hyphens inside the container column
+      const squeezed = /^\s*([A-Za-z]{4})[\s\-]*(\d[\d\s\-]{4,12}\d)\s*$/.exec(boxCol);
+      const found = (squeezed && [null, squeezed[1].toUpperCase(), squeezed[2].replace(/\D/g, "")])
+        || BOX_NO.exec((boxCol + " " + desc + " " + pick(r, "marks")).toUpperCase());
+      const boxCheck = !found ? "" : found[2].length !== 7 ? `Check container number ${boxCol.trim()}: ${found[2].length} digits (should be 7)`
+        : !boxCheckOk(found[1] + found[2]) ? `Check container number ${boxCol.trim()}: check digit doesn't match` : "";
+      const sizeCol = pick(r, "size", "container_size", "uom").toUpperCase();
+      const typeSize = /^(10|20|40|45)\b/.exec(type)?.[1] || /(10|20|40|45)\s*(FT|')/.exec(sizeCol)?.[1] || /^(10|20|40|45)$/.exec(sizeCol.trim())?.[1] || "";
+      const isBox = !!found || !!typeSize || /\b(FCL|MTY|EMPTY)\b/.test(type) || /^CONTAINERS?$/.test(unit) || (mode === "box" && !!boxCol);
       const qty = n(pick(r, "qty", "quantity")) || 1;
       const L = m(pick(r, "length", "l")), W = m(pick(r, "width", "w")), H = m(pick(r, "height", "h"));
       const kg = (kgHead ? n(r[kgHead]) * (perUnit && !isBox ? qty : 1) : 0) || (tHead ? n(r[tHead]) * 1000 : 0) || (bareW ? n(r[bareW]) * (bareIsT ? 1000 : 1) : 0);
@@ -119,7 +138,9 @@
       const m3 = m3col || L * W * H * qty;
       const mk = pick(r, "marks", "item_no", "sn", "item", "bl_no");
       const marks = found ? `${found[1]} ${found[2]}` : (/^\d+$/.test(mk) && desc ? "" : mk);      // a bare line number is not a mark
-      const text = desc || (found ? "" : boxCol);
+      // loose cargo described only by a code ("MT" pallets): name it by its unit, "Pallet (MT)"
+      const bare = /^(MT|MTY|EMPTY|LCL|FCL)$/i.test(desc.trim());
+      const text = (bare && !isBox && unit ? unit.charAt(0) + unit.slice(1).toLowerCase() + " (" + desc.trim() + ")" : desc) || (found ? "" : boxCol);
       if (!marks && !text) continue;
       if (/^TOTALS?\b/.test(all.trim()) || /\bTOTALS?\b/.test(String(marks).toUpperCase())) continue;
       if (!found && Object.values(r).filter(v => v !== "").length <= 1) continue;       // a note under the table
@@ -128,11 +149,12 @@
         Title: String(marks || text).slice(0, 255), Description: found && desc ? desc : text,
         CargoKind: isBox ? "Container" : vehicle ? "Machinery" : "Breakbulk",
         Size: isBox ? ({ "40": "40", "45": "40", "10": "10" }[typeSize || size] || "20") : "",
-        Box: isBox ? (/MTY|EMPTY/.test(type + " " + desc.toUpperCase()) ? "MTY" : "FCL") : "",
+        Box: isBox ? (/\b(MTY?|EMPTY)\b/.test(type + " " + desc.toUpperCase()) ? "MTY" : "FCL") : "",
         Qty: isBox ? 1 : qty, LengthM: L, WidthM: W, HeightM: H, M3: r3(m3), Kg: Math.round(kg), RT: r3(Math.max(m3, kg / 1000)),
         DG: /^y/i.test(pick(r, "hazardous", "cargo_hazardous", "dg")) ? "Yes" : "No",
         ConsigneeName: owner,
-        Notes: [pick(r, "supplier") && "Supplier: " + pick(r, "supplier"), pick(r, "comments", "remark"), /^y/i.test(pick(r, "can_the", "top_loaded")) ? "Can be top loaded" : ""].filter(Boolean).join(" | "),
+        Notes: [boxCheck, pick(r, "supplier") && "Supplier: " + pick(r, "supplier"), pick(r, "location") && "From: " + pick(r, "location"),
+          pick(r, "comments", "remark"), pick(r, "verification"), /^y/i.test(pick(r, "can_the", "top_loaded")) ? "Can be top loaded" : ""].filter(Boolean).join(" | "),
         Source: "Pasted manifest"
       });
     }

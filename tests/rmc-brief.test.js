@@ -54,3 +54,18 @@ test("evening summary", () => {
   assert.equal(t, "Wharf Ops today;\n- Test Star: arrived 0800h, Last lift, loading complete 1200h, 8 lines loaded, Fresh water 20000 L\n\nTomorrow:\n- Later One loading 0700h");
   assert.ok(B.eveningSummary({ date, calls: [] }).includes("No vessel operations recorded today"));
 });
+
+test("an edited brief is found again for its date only", () => {
+  const row = (kind, d, text, at) => ({ ClientRef: B.slot(kind, d), Value: B.pack(d, text, "Test User", at) });
+  const rows = [{ ClientRef: "x1", Title: "BANK_1", Value: "not a brief" }, row("morning", date, "Edited\nby \"hand\"", "2026-12-10 07:00")];
+  assert.equal(B.savedFor(rows, "morning", date).text, "Edited\nby \"hand\"");
+  assert.equal(B.savedFor(rows, "evening", date), null);
+  assert.equal(B.savedFor(rows, "morning", "2026-12-11"), null);
+  assert.equal(B.slot("morning", "2026-12-17"), B.slot("morning", date));          // the row is used again a week later
+  assert.equal(B.savedFor(rows, "morning", "2026-12-17"), null);                   // but last week's text is not shown
+  rows.push(row("morning", date, "Later edit", "2026-12-10 08:00"));
+  assert.equal(B.savedFor(rows, "morning", date).text, "Later edit");
+  assert.equal(B.savedFor([row("morning", date, "", "2026-12-10 09:00")], "morning", date), null);   // set back to live
+  assert.equal(B.savedFor([{ ClientRef: B.slot("morning", date), Value: "{broken" }], "morning", date), null);
+  assert.equal(B.savedFor([], "morning", date), null);
+});

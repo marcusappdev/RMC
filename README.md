@@ -92,8 +92,14 @@ expected in the next 3 days, wharf ops today (receivals with "x of y in",
 loading, discharges, backload removal, open ops log entries) and backloads
 waiting to be collected. **Wharf ops today** is the evening version, per vessel,
 from the operational report, receivals, loading and water/fuel deliveries, with
-tomorrow's arrivals and planned loading. Both can be edited before copying.
+tomorrow's arrivals and planned loading.
 
+- Both can be edited. **Save changes**, **Copy** and **Share to WhatsApp** all save
+  the edited text for that date, and everyone sees it when they open the brief
+  again. **Start again from live information** drops the edits. Until a brief is
+  edited it is always written fresh from the app's records. Edits are kept in
+  RMC_Settings for a week. Viewers can change the text before copying, but their
+  changes aren't saved.
 - A laid-up vessel is a call with the purpose *Lay-up / alongside*; keep it open
   while the vessel is alongside (so it is billed too).
 - *Note for the daily brief* on a call adds words such as "await NMSA dispensation".

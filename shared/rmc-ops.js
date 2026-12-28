@@ -700,20 +700,57 @@ async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; }
   catch { const a = $("#waText"); if (!a) return false; a.select(); try { return document.execCommand("copy"); } catch { return false; } }
 }
-/* A text to copy or share to WhatsApp. make(box) builds it; extra = more inputs above the text */
+/* A text to copy or share to WhatsApp. make(box) builds it; extra = more inputs above the text.
+   keep (the daily briefs) = { key(box), get(key), put(key, text), refresh() }: changes to the text are saved and
+   shown again next time. put(key, "") goes back to the live text. */
 function shareDialog(title, make, o = {}) {
+  const keep = o.keep;
   const p = formDialog(title, [], {}, { ok: "Copy", cols: 1,
     intro: `${o.intro ? `<p class="small muted">${o.intro}</p>` : ""}${o.extra || ""}
+      ${keep ? `<p class="small" id="waKept" hidden></p>` : ""}
       <textarea id="waText" rows="${o.rows || 16}" style="width:100%;font-family:inherit"></textarea>
-      <p><button type="button" class="btn" id="waShare">Share to WhatsApp</button> <span class="small muted">You can change the text before copying.</span></p>` });
-  const fill = () => { $("#waText").value = make($("#dlgB")); };
-  fill(); $$("#dlgB [data-refill]").forEach(el => el.onchange = fill);
+      <p>${keep ? `<button type="button" class="btn" id="waSave">Save changes</button> ` : ""}<button type="button" class="btn" id="waShare">Share to WhatsApp</button> <span class="small muted">${keep ? "Changes are also saved when you copy or share." : "You can change the text before copying."}</span></p>` });
+  const box = $("#dlgB"), ta = $("#waText");
+  let key = "", shown = "";                                  // what the text was filled for, and with
+  const dirty = () => ta.value !== shown;
+  const fill = () => {
+    key = keep ? keep.key(box) : "";
+    const kept = keep?.get(key);
+    ta.value = kept ? kept.text : make(box); shown = ta.value;
+    if (!keep) return;
+    $("#waKept").hidden = !kept;
+    $("#waKept").innerHTML = kept ? `Edited by ${esc(kept.by)}, ${esc(fmtDT(kept.at))}. Anything recorded in the app since then isn't in this text. <button type="button" class="btn sm" id="waLive">Start again from live information</button>` : "";
+    if (kept) $("#waLive").onclick = async () => {
+      if (!(await ask("Replace the edited text with the live information from the app?", { yes: "Replace" }))) return;
+      await keep.put(key, ""); fill();
+    };
+  };
+  const keepNow = async () => {
+    if (!keep || !dirty()) return false;
+    const text = ta.value; shown = text;
+    await keep.put(key, text); return true;
+  };
+  fill();
+  $$("#dlgB [data-refill]").forEach(el => el.onchange = async () => {
+    if (keep && dirty() && await ask("Save your changes to this text first?", { title: "Changes not saved", yes: "Save", no: "Don't save" })) await keepNow();
+    fill();
+  });
+  if (keep) {
+    $("#waSave").onclick = async () => { const did = await keepNow(); if (did) fill(); toast(did ? "Saved" : "No changes to save"); };
+    keep.refresh().then(() => { if (ta.isConnected && !dirty()) fill(); }).catch(e => console.warn("saved briefs", e));
+  }
   $("#waShare").onclick = async () => {
-    const t = $("#waText").value;
+    const t = ta.value;
+    keepNow().then(did => { if (did && ta.isConnected && !dirty()) fill(); });      // not awaited: sharing must follow the tap directly
     if (navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e?.name === "AbortError") return; } }
     window.open("https://wa.me/?text=" + encodeURIComponent(t), "_blank", "noopener");
   };
-  p.then(async v => { if (v) toast((await copyText($("#waText").value)) ? "Copied - paste it into the WhatsApp group" : "Select the text and copy it"); });
+  p.then(async v => {
+    if (!v) return;
+    const copied = await copyText(ta.value);
+    await keepNow();
+    toast(copied ? "Copied - paste it into the WhatsApp group" : "Select the text and copy it");
+  });
 }
 function statusDialog(c) {
   shareDialog(`Cargo status · ${vesselOf(c)?.Title || ""} ${c.Title}`, box => statusTextOf(c, { breakbulk: box.querySelector("#waBB").checked }), {
@@ -759,12 +796,31 @@ function eveningInput(date) {
   }
   return { date, calls, tomorrow };
 }
+/* A brief edited by hand is kept (RMC_Settings) and shown to everyone for that date */
+function briefKeep(kind) {
+  return {
+    key: box => box.querySelector("#brDate").value || today(),
+    get: date => RMCBrief.savedFor(D.settings, kind, date),
+    put: (date, text) => save("settings", RMCBrief.slot(kind, date), { Title: `BRIEF_${kind.toUpperCase()}_${RMCBrief.slot(kind, date).slice(-1)}`,
+      Value: RMCBrief.pack(date, text, account?.name || me(), nowStamp()) }, `${kind === "evening" ? "Wharf ops today" : "Morning brief"} ${date}`),
+    /* Another person may have edited it since the app was opened */
+    refresh: async () => {
+      if (!online()) return;
+      const at = r => RMCBrief.unpack(r)?.at || "";
+      for (const r of (await listItems(LISTS.settings)).filter(r => String(r.ClientRef || "").startsWith("brief-"))) {
+        const i = D.settings.findIndex(x => x.ClientRef === r.ClientRef);
+        if (i < 0) D.settings.push(r);
+        else if (!D.settings[i]._pending && at(r) > at(D.settings[i])) D.settings[i] = r;
+      }
+    }
+  };
+}
 function briefDialog(kind) {
   const evening = kind === "evening";
   shareDialog(evening ? "Wharf ops today" : "Morning wharf brief", box => {
     const d = box.querySelector("#brDate").value || today();
     return evening ? RMCBrief.eveningSummary(eveningInput(d)) : RMCBrief.morningBrief(briefInput(d));
-  }, { rows: 20,
+  }, { rows: 20, keep: canOps() ? briefKeep(kind) : null,
     intro: evening ? "What the tablet, operational report and receivals recorded today, per vessel, and what's planned for tomorrow."
       : "From the vessel calls, manifests and ops log. Add a vessel's note (e.g. \"await NMSA dispensation\") as <i>Note for the daily brief</i> on its call. Laid-up vessels are calls with the purpose Lay-up / alongside.",
     extra: `<label>Date<input type="date" id="brDate" data-refill value="${today()}"></label>` });

@@ -10,6 +10,11 @@
                           operational report, tablet and receivals recorded
                           today, and what is planned for tomorrow
 
+     slot(kind, date), pack(...), savedFor(rows, kind, date)
+                        - a brief somebody edited by hand, kept in RMC_Settings.
+                          One row per kind and weekday (14 rows in all, each
+                          written over a week later), so nothing piles up
+
    The screens shape the input (see briefInput in rmc-ops.js); times are
    local "YYYY-MM-DD HH:MM" text, as everywhere else in the app.
 
@@ -93,6 +98,17 @@
     return out.join("\n");
   }
 
-  const api = { morningBrief, eveningSummary, doing };
+  /* Edited briefs. slot: the ClientRef of the row, the same on every device */
+  const slot = (kind, date) => { const [y, m, d] = date.split("-").map(Number); return `brief-${kind}-${new Date(Date.UTC(y, m - 1, d)).getUTCDay()}`; };
+  const pack = (date, text, by, at) => JSON.stringify({ date, text, by, at });
+  function unpack(row) { try { const v = JSON.parse(row?.Value || ""); return v && typeof v === "object" ? v : null; } catch { return null; } }
+  /* The edited text for this date { date, text, by, at }, or null: never edited, set back to live, or last week's */
+  function savedFor(rows, kind, date) {
+    const ref = slot(kind, date);
+    const v = (rows || []).filter(r => r.ClientRef === ref).map(unpack).filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+    return v && v.date === date && v.text ? v : null;
+  }
+
+  const api = { morningBrief, eveningSummary, doing, slot, pack, unpack, savedFor };
   if (typeof module !== "undefined") module.exports = api; else root.RMCBrief = api;
 })(typeof window !== "undefined" ? window : globalThis);
